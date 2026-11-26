@@ -1,0 +1,22 @@
+#cloud-config
+autoinstall:
+  version: 1
+  locale: en_US.UTF-8
+  keyboard:
+    layout: es
+  identity:
+    hostname: ubuntu-2404
+    username: vagrant
+    password: "$6$aomlab2026xyz$kxuOXEUMx801y2usvCTPgZ3LR7mkUjBT9tJPPKy1eSyeLGo8B/57/YA6tkIawI8lhfexb.5IGBt3COZdyNbmV0"
+  ssh:
+    install-server: true
+    allow-pw: true
+  storage:
+    layout:
+      name: lvm
+  packages:
+    - linux-cloud-tools-generic
+    - linux-cloud-tools-common
+  late-commands:
+    - echo 'vagrant ALL=(ALL) NOPASSWD:ALL' > /target/etc/sudoers.d/vagrant
+    - chmod 440 /target/etc/sudoers.d/vagrant

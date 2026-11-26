@@ -1,0 +1,8 @@
+Isos/
+boxes/
+*.iso
+*.box
+output-*/
+packer_cache/
+.vagrant/
+*.log
