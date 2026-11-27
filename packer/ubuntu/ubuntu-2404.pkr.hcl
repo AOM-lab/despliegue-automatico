@@ -1,13 +1,7 @@
 packer {
   required_plugins {
-    hyperv = {
-      version = ">= 1.1.0"
-      source  = "github.com/hashicorp/hyperv"
-    }
-    vagrant = {
-      version = ">= 1.1.0"
-      source  = "github.com/hashicorp/vagrant"
-    }
+    hyperv  = { version = ">= 1.1.0", source = "github.com/hashicorp/hyperv" }
+    vagrant = { version = ">= 1.1.0", source = "github.com/hashicorp/vagrant" }
   }
 }
 
@@ -38,8 +32,8 @@ source "hyperv-iso" "ubuntu" {
   ssh_password           = "vagrant"
   ssh_timeout            = "45m"
   ssh_handshake_attempts = 200
-  shutdown_command       = "echo 'vagrant' | sudo -S shutdown -P now"
 
+  shutdown_command = "echo 'vagrant' | sudo -S shutdown -P now"
   output_directory = "output-ubuntu-2404"
 }
 
@@ -55,6 +49,9 @@ build {
       "curl -fsSL https://raw.githubusercontent.com/hashicorp/vagrant/main/keys/vagrant.pub -o /home/vagrant/.ssh/authorized_keys",
       "chmod 600 /home/vagrant/.ssh/authorized_keys",
       "chown vagrant:vagrant /home/vagrant/.ssh/authorized_keys",
+      # DHCP: eth0 no devuelve su IP al reconfigurarse (evita que cambie y corte SSH)
+      "mkdir -p /etc/systemd/network/10-netplan-eth0.network.d",
+      "printf '[DHCPv4]\\nSendRelease=no\\n' > /etc/systemd/network/10-netplan-eth0.network.d/no-release.conf",
       "apt-get -y autoremove",
       "apt-get clean",
       "touch /etc/cloud/cloud-init.disabled",
