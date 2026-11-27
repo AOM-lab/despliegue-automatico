@@ -24,6 +24,11 @@ Vagrant.configure("2") do |config|
       pipx ensurepath
     SHELL
 
+    ans.vm.provision "limpiar-ansible", type: "shell", privileged: false,
+      inline: "rm -rf /home/vagrant/ansible"
+    ans.vm.provision "copiar-ansible", type: "file",
+      source: "ansible", destination: "/home/vagrant/ansible"
+
     ans.trigger.after :up do |t|
       t.info = "Conectando ANS01 a LAB-Gestion"
       t.run  = { inline: "powershell -NoProfile -File hyperv/agregar-nic.ps1 -VMName ANS01 -SwitchName LAB-Gestion" }

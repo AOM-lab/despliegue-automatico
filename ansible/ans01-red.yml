@@ -1,0 +1,23 @@
+- name: Red de ANS01 en LAB-Gestion
+  hosts: ANS01
+  become: true
+
+  tasks:
+    - name: Configurar eth1 con 10.10.30.30/24
+      ansible.builtin.copy:
+        dest: /etc/netplan/60-lab-gestion.yaml
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          network:
+            version: 2
+            ethernets:
+              eth1:
+                addresses:
+                  - 10.10.30.30/24
+      notify: Aplicar netplan
+
+  handlers:
+    - name: Aplicar netplan
+      ansible.builtin.command: netplan apply
