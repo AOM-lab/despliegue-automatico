@@ -5,11 +5,28 @@ Vagrant.configure("2") do |config|
   config.vm.define "ANS01" do |ans|
     ans.vm.hostname = "ANS01"
     ans.vm.network "public_network", bridge: "Default Switch"
+
     ans.vm.provider "hyperv" do |h|
       h.vmname       = "ANS01"
       h.memory       = 1024
       h.cpus         = 1
       h.linked_clone = true
+    end
+
+    ans.vm.provision "shell", inline: <<-SHELL
+      apt-get update
+      DEBIAN_FRONTEND=noninteractive apt-get install -y pipx
+    SHELL
+
+    ans.vm.provision "shell", privileged: false, inline: <<-SHELL
+      pipx install --include-deps ansible
+      pipx inject ansible pywinrm
+      pipx ensurepath
+    SHELL
+
+    ans.trigger.after :up do |t|
+      t.info = "Conectando ANS01 a LAB-Gestion"
+      t.run  = { inline: "powershell -NoProfile -File hyperv/agregar-nic.ps1 -VMName ANS01 -SwitchName LAB-Gestion" }
     end
   end
 end
