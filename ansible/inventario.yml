@@ -3,3 +3,13 @@ all:
     ANS01:
       ansible_connection: local
       ansible_python_interpreter: /usr/bin/python3
+  children:
+    firewall:
+      hosts:
+        FW01:
+          # Normalmente se entra por la red de gestion. La primera vez,
+          # con FW01 recien creado (solo WAN), se pasa -e fw01_ip=<IP WAN>
+          ansible_host: "{{ fw01_ip | default('10.10.30.1') }}"
+          ansible_user: root
+          ansible_password: "{{ fw01_root_password }}"
+          ansible_python_interpreter: /usr/local/bin/python3

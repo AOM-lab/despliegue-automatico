@@ -1,0 +1,36 @@
+- name: Configuracion base de FW01
+  hosts: FW01
+  gather_facts: false
+
+  tasks:
+    - name: Comprobar si la configuracion base ya se aplico
+      ansible.builtin.stat:
+        path: /conf/ansible-config-base
+      register: marca
+
+    - name: Subir la configuracion base (6 redes y admin desde GESTION)
+      ansible.builtin.copy:
+        src: files/fw01/config.xml
+        dest: /conf/config.xml
+      when: not marca.stat.exists
+
+    - name: Dejar marca de configuracion aplicada
+      ansible.builtin.copy:
+        content: "Configuracion base aplicada por Ansible\n"
+        dest: /conf/ansible-config-base
+      when: not marca.stat.exists
+
+    - name: Reiniciar FW01 para cargarla
+      ansible.builtin.shell: sleep 3 && shutdown -r now
+      async: 60
+      poll: 0
+      when: not marca.stat.exists
+
+    - name: Esperar a que FW01 responda por la red de gestion
+      ansible.builtin.wait_for:
+        host: 10.10.30.1
+        port: 22
+        delay: 60
+        timeout: 600
+      delegate_to: localhost
+      when: not marca.stat.exists
