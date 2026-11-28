@@ -13,9 +13,9 @@ Vagrant.configure("2") do |config|
       h.linked_clone = true
     end
 
-    ans.vm.provision "shell", inline: <<-SHELL
+    ans.vm.provision "paquetes", type: "shell", inline: <<-SHELL
       apt-get update
-      DEBIAN_FRONTEND=noninteractive apt-get install -y pipx
+      DEBIAN_FRONTEND=noninteractive apt-get install -y pipx sshpass
     SHELL
 
     ans.vm.provision "shell", privileged: false, inline: <<-SHELL
