@@ -198,3 +198,56 @@ documentacion. Cada entrada: sintoma, causa, como se comprobo y solucion.
 
 ### 35. Despliegue completo de cero
 - **Resultado:** `hyperv/destruir.ps1 -Confirmar` y `desplegar.ps1` levantan la fase 1 completa (FW01, ANS01, DC01, DC02, DHCP, MON01, ADM01 y PC01), comprueban el lab y cierran el despliegue. Medido: de 16:54 a 17:41 (47 minutos) incluyendo las dos paradas de los puntos 33 y 34; el relanzamiento final, de 17:08 a 17:41 (33 minutos), sin ningun reintento.
+
+## Identidad (usuarios y grupos)
+
+### 36. Comillas en un comando ad hoc de Ansible
+- **Sintoma:** al comprobar los usuarios con `ansible DC01 -m ansible.windows.win_powershell -a "..."`, el comando fallaba por las comillas: bash, Ansible y PowerShell interpretan cada uno las suyas.
+- **Solucion:** las comprobaciones que no caben en una linea van en un playbook propio (`ad-resumen.yml`): cuantos usuarios hay, cuantos miembros tiene cada grupo y quien esta en Domain Admins.
+
+### 37. git dentro de ANS01
+- **Sintoma:** `git add` dentro de ANS01 fallaba.
+- **Causa:** la carpeta `~/ansible` de ANS01 es una copia (provisionador `copiar-ansible`), no el repositorio.
+- **Solucion:** los cambios se editan y se suben siempre desde `C:\lab\DespliegueAuto` en el equipo anfitrion; despues se copian a ANS01 con `vagrant provision ANS01 --provision-with 'limpiar-ansible,copiar-ansible'`.
+
+## Directivas
+
+### 38. Politica de contrasenas con PSO
+- **Decision:** la politica de contrasenas y de bloqueo (12 caracteres, historial 24, 90 dias, bloqueo a los 5 intentos durante 15 minutos) se aplica con una PSO (`New-ADFineGrainedPasswordPolicy`) sobre Domain Users, con precedencia 10, y no cambiando la Default Domain Policy.
+- **Comprobacion:** `Get-ADUserResultantPasswordPolicy alex.orcajada` devuelve la PSO (`directivas-comprobar.yml`).
+
+### 39. Auditoria avanzada en una GPO
+- **Problema:** `microsoft.ad.gpo` solo crea y enlaza GPO, y no hay cmdlet oficial para escribir la auditoria avanzada dentro de una GPO.
+- **Solucion:** el mismo metodo que usa el modulo DefenderForIdentity de Microsoft: `audit.csv` en SYSVOL (`Machine\Microsoft\Windows NT\Audit`), las extensiones de auditoria en `gPCMachineExtensionNames` y la version de la GPO subida en AD y en `GPT.INI`. Los GUID de cada subcategoria se leen de `auditpol /list /subcategory:* /v`.
+- **Comprobacion:** `auditpol /get /subcategory:Logon` en los equipos del dominio devuelve "Success and Failure".
+
+## Monitorizacion (Wazuh y Sysmon)
+
+### 40. Sysmon "fallaba" al lanzarlo desde PowerShell
+- **Sintoma:** `NativeCommandError` en la linea de `Sysmon64.exe -accepteula -i`.
+- **Causa:** Sysmon escribe su cabecera por stderr y Windows PowerShell 5.1, ejecutado por WinRM, convierte esa salida en un error; con `error_action: stop` la tarea se corta.
+- **Solucion:** Sysmon se lanza con `ansible.windows.win_command`, que solo mira el codigo de salida.
+
+### 41. Primera instalacion de Sysmon fallida en Windows 11
+- **Sintoma:** en ADM01 y PC01, `wevtutil.exe returned failure / Event manifest installation failed with last error: The operation completed successfully` (codigo 13). En DC01 y DC02 (Windows Server 2022) no paso.
+- **Causa:** sin causa oficial. Esta descrito en Microsoft Q&A en Windows Server 2025: falla el primer intento y el segundo funciona.
+- **Solucion:** la tarea de instalacion reintenta hasta 3 veces, con 15 s entre intentos.
+
+### 42. El agente de Wazuh no leia el canal de Sysmon
+- **Sintoma:** Sysmon registraba cientos de eventos, pero en MON01 no habia ninguna alerta de Sysmon. En el log del agente: `Could not EvtSubscribe() for (Microsoft-Windows-Sysmon/Operational) which returned (15007)`.
+- **Causa:** 15007 es `ERROR_EVT_CHANNEL_NOT_FOUND`. El agente recibio la configuracion comun (`agent.conf`) antes de que Sysmon estuviera instalado, y solo se suscribe a los canales al arrancar.
+- **Solucion:** en `agentes.yml` Sysmon se instala antes que el agente y, si se instala en un equipo que ya tiene agente, este se reinicia. `agentes-comprobar.yml` revisa la cadena completa: servicio de Sysmon, eventos de los ultimos 10 minutos, errores del agente desde su ultimo arranque y alertas de Sysmon en MON01.
+- **Comprobacion:** los 5 agentes activos y alertas de Sysmon de los 4 Windows. Las primeras alertas las provoca el propio Ansible (actividad WinRM desde 10.10.30.30, scripts de PowerShell en carpetas temporales, ejecutables descargados en `C:\Windows\Temp`).
+
+## ADM01 (RSAT)
+
+### 43. Se descomprimio otra vez un zip antiguo
+- **Sintoma:** el hash de `adm01.zip` no coincidia y despues `adm01.yml` no existia.
+- **Causa:** en Descargas ya habia un `adm01.zip` anterior; el nuevo se guardo con otro nombre y se descomprimio el viejo, que sobrescribio 7 archivos del repositorio.
+- **Solucion:** `git restore .` (todo estaba en el ultimo commit), borrar el zip viejo por su hash y descomprimir el bueno. La comprobacion del hash antes de descomprimir es la que lo detecto.
+
+### 44. Las RSAT tardan 35 minutos
+- **Sintoma:** `ansible.windows.win_capability` estuvo 35 minutos instalando las 5 herramientas (AD, GPMC, DNS, DHCP y Server Manager).
+- **Causa:** en Windows 11 las RSAT son caracteristicas a peticion que se descargan de Windows Update, una a una. En Microsoft Tech Community se describen tiempos de 15 a 30 minutos por herramienta. La alternativa rapida, la ISO "Languages and Optional Features", no esta disponible para la version de evaluacion.
+- **Solucion aplicada:** la tarea va como SYSTEM (`become_user: SYSTEM`), porque Windows Update no funciona con el inicio de sesion de red de WinRM. El progreso se puede seguir en `C:\Windows\Logs\CBS\CBS.log`.
+- **Pendiente:** meter las RSAT en una plantilla de Packer propia para ADM01, para que el despliegue no repita la espera.
