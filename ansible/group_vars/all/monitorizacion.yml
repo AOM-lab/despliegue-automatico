@@ -1,0 +1,4 @@
+# Agentes de Wazuh y Sysmon. El agente se instala en la misma version que el
+# servidor de MON01 (Wazuh exige que el servidor sea igual o mas nuevo).
+wazuh_manager_ip: 10.10.30.20
+sysmon_url: https://download.sysinternals.com/files/Sysmon.zip

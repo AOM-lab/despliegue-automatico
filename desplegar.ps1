@@ -101,6 +101,9 @@ Playbook 'equipos.yml'
 
 Paso 'Directivas (contrasenas, auditoria y GPO)'
 Playbook 'directivas.yml'
+
+Paso 'Monitorizacion: agentes de Wazuh y Sysmon'
+Playbook 'agentes.yml'
 Playbook 'comprobar.yml'
 
 if (-not $SinCerrar) {

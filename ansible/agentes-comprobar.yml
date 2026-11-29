@@ -1,0 +1,72 @@
+---
+# Comprobacion de la cadena Sysmon -> agente de Wazuh -> MON01.
+# Solo lee, no cambia nada.
+#
+# Las reglas base de Sysmon de Wazuh (0595-win-sysmon_rules.xml) tienen nivel 0
+# para no inundar de alertas: los eventos llegan y se analizan, pero solo se
+# guardan como alerta los que encajan en una regla de deteccion con nivel >= 3.
+
+- name: Windows - Sysmon registra eventos y el agente lee su canal
+  hosts: windows
+  gather_facts: false
+  tasks:
+    - name: Eventos de Sysmon y lectura del canal por el agente
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          $Ansible.Changed = $false
+          $desde = (Get-Date).AddMinutes(-10)
+          $eventos = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Sysmon/Operational'; StartTime = $desde } -ErrorAction SilentlyContinue).Count
+          $agente = 'C:\Program Files (x86)\ossec-agent'
+          $conf = Test-Path "$agente\shared\agent.conf"
+          # Solo cuentan las lineas escritas desde el ultimo arranque del agente.
+          $arranque = (Get-Process wazuh-agent).StartTime
+          $errores = @(Get-Content "$agente\ossec.log" | Where-Object {
+              $_ -match '^(\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) .*ERROR.*Sysmon' -and
+              [datetime]::ParseExact($Matches[1], 'yyyy/MM/dd HH:mm:ss', $null) -ge $arranque.AddSeconds(-1)
+          })
+          [pscustomobject]@{
+            Servicio_Sysmon         = (Get-Service Sysmon64).Status.ToString()
+            Eventos_10_min          = $eventos
+            Agent_conf_comun        = $conf
+            Agente_arrancado        = $arranque.ToString('yyyy/MM/dd HH:mm:ss')
+            Errores_Sysmon_agente   = if ($errores) { $errores[-1] } else { 'ninguno' }
+          }
+      register: sysmon
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ sysmon.output[0] }}"
+
+- name: MON01 - alertas que vienen de Sysmon
+  hosts: MON01
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Contar alertas de Sysmon por equipo y por regla
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import json, collections
+            por_equipo, por_regla = collections.Counter(), collections.Counter()
+            with open('/var/ossec/logs/alerts/alerts.json') as f:
+                for linea in f:
+                    try:
+                        a = json.loads(linea)
+                    except ValueError:
+                        continue
+                    canal = a.get('data', {}).get('win', {}).get('system', {}).get('channel', '')
+                    if 'Sysmon' in canal:
+                        por_equipo[a['agent']['name']] += 1
+                        por_regla['%s (nivel %s) %s' % (a['rule']['id'], a['rule']['level'], a['rule']['description'])] += 1
+            print('Alertas de Sysmon por equipo: %s' % dict(por_equipo))
+            for regla, n in por_regla.most_common(8):
+                print('%5d  %s' % (n, regla))
+      register: alertas
+      changed_when: false
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ alertas.stdout_lines }}"
