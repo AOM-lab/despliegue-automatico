@@ -162,3 +162,39 @@ documentacion. Cada entrada: sintoma, causa, como se comprobo y solucion.
 - **Sintoma:** al activar `error_action: stop` (punto 28), `dhcp.yml` falla en `Set-DhcpServerv4OptionValue`: "Cannot convert value \"\\1\" to type System.Net.IPAddress".
 - **Causa:** la lista de servidores DNS se construia con `regex_replace` y en Ansible llegaba como `'\1','\1'`. En la primera ejecucion el error paso sin aviso y el ambito quedo sin puerta de enlace, DNS ni dominio. PC01 funcionaba porque Ansible le pone la ruta y el DNS directamente.
 - **Solucion:** pasar las listas como texto y separarlas en PowerShell (`'a,b'.Split(',')`), sin `regex_replace`.
+
+## MON01 (Wazuh)
+
+### 30. El disco de la plantilla de Ubuntu no daba para Wazuh
+- **Comprobacion:** la plantilla tiene un disco de 40 GB, pero `/` solo ocupaba 18,5 GB (LVM, con 18,5 GB libres en el grupo `ubuntu-vg`). Recien instalado Wazuh, `/` quedaba al 61 % de 37 GB. `du` mostro 13 GB en `/var/ossec/queue/vd`: la base de datos de la deteccion de vulnerabilidades (no son temporales; `vd_updater/tmp` estaba vacio).
+- **Dato:** Wazuh recomienda 4 vCPU, 8 GB y 50 GB de almacenamiento para 1-25 agentes (quickstart oficial). El indexador deja de asignar indices nuevos al 85 % de disco.
+- **Solucion:** segundo disco de 40 GB anadido en caliente desde Hyper-V (`hyperv/agregar-disco.ps1`, lanzado por Vagrant) y sumado a `/` con LVM (`community.general.lvg` y `lvol`). Resultado: 76 GB, 29 % usado. Ademas, `apt-get clean` tras la instalacion.
+
+### 31. Contrasena de admin de Wazuh distinta en cada despliegue
+- **Causa:** el asistente oficial (`wazuh-install.sh -a`) genera contrasenas aleatorias.
+- **Solucion:** fijarla con la herramienta oficial (`wazuh-passwords-tool.sh -u admin -p ...`), solo si la de `credenciales.yml` no funciona ya, y comprobar despues que Filebeat sigue conectando con el indexador (`filebeat test output`).
+
+## Cierre del despliegue
+
+### 32. Ansible por la red del lab
+- **Situacion:** durante el despliegue, Ansible entra por la tarjeta del Default Switch de cada VM. Al cerrarlo (`hyperv/aprovisionamiento.ps1 -Desconectar`) esas tarjetas se desconectan y todo pasa por FW01.
+- **Solucion:**
+  - El inventario usa la IP del Default Switch si existe y, si no, la IP del lab; PC01 (DHCP) por su nombre en el DNS del dominio.
+  - Regla de firewall de Windows propia para WinRM (5985-5986) solo desde la red de Gestion, en cualquier perfil: en DC01 la tarjeta LAB aparecia como red Public y la regla estandar de WinRM limita el perfil Public a la subred local.
+  - ANS01 conserva su tarjeta del Default Switch: es la unica entrada desde el equipo anfitrion (vagrant ssh y copia de la carpeta ansible). No enruta, asi que no es un camino alternativo a FW01.
+- **Comprobacion:** `comprobar.yml` por la red del lab: todas las maquinas responden, con DNS del dominio e internet por FW01, y todos los playbooks dan `changed=0`.
+
+## Script maestro (desplegar.ps1)
+
+### 33. Lista de PowerShell al pasar argumentos a una funcion
+- **Sintoma:** "The machine with the name 'copiar-ansible' was not found".
+- **Causa:** en PowerShell, `limpiar-ansible,copiar-ansible` sin comillas es una lista. Escrito en la consola, llega bien a `vagrant`; pasado a traves de una funcion (`@args`), se separa en dos argumentos.
+- **Solucion:** entre comillas: `'limpiar-ansible,copiar-ansible'`.
+
+### 34. Corte de WinRM en DC01 recien creado
+- **Sintoma:** al instalar el rol AD DS en el despliegue de cero, "Bad HTTP response returned from server. Code 400" y "Failed to cleanup running WinRM command". Al relanzar, el mismo paso funciono.
+- **Causa:** sin confirmar. En foros de Ansible aparece como corte puntual de WinRM sin causa unica. En este caso el playbook empezo segundos despues del primer arranque de DC01.
+- **Solucion:** los playbooks son idempotentes, asi que `desplegar.ps1` reintenta cada uno hasta 3 veces (60 s entre intentos).
+
+### 35. Despliegue completo de cero
+- **Resultado:** `hyperv/destruir.ps1 -Confirmar` y `desplegar.ps1` levantan la fase 1 completa (FW01, ANS01, DC01, DC02, DHCP, MON01, ADM01 y PC01), comprueban el lab y cierran el despliegue. Medido: de 16:54 a 17:41 (47 minutos) incluyendo las dos paradas de los puntos 33 y 34; el relanzamiento final, de 17:08 a 17:41 (33 minutos), sin ningun reintento.

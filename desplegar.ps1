@@ -27,11 +27,20 @@ function Invoke-Vagrant {
 # IP de cada VM en el Default Switch y copia de la carpeta ansible a ANS01
 function Actualizar-Ansible {
     .\hyperv\ips-despliegue.ps1
-    Invoke-Vagrant provision ANS01 --provision-with limpiar-ansible,copiar-ansible
+    Invoke-Vagrant provision ANS01 --provision-with 'limpiar-ansible,copiar-ansible'
 }
+# Los playbooks son idempotentes: si uno falla por un corte puntual (por
+# ejemplo, WinRM recien arrancada la VM), se reintenta hasta 3 veces
 function Playbook([string]$argumentos) {
-    Write-Host "ansible-playbook $argumentos" -ForegroundColor Yellow
-    vagrant ssh ANS01 -c "cd ~/ansible && ansible-playbook $argumentos"
+    for ($intento = 1; $intento -le 3; $intento++) {
+        Write-Host "ansible-playbook $argumentos (intento $intento)" -ForegroundColor Yellow
+        vagrant ssh ANS01 -c "cd ~/ansible && ansible-playbook $argumentos"
+        if ($LASTEXITCODE -eq 0) { return }
+        if ($intento -lt 3) {
+            Write-Host "Ha fallado. Se reintenta en 60 segundos." -ForegroundColor Red
+            Start-Sleep -Seconds 60
+        }
+    }
     Comprobar "ansible-playbook $argumentos"
 }
 
