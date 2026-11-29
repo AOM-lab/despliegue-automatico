@@ -1,0 +1,190 @@
+# Agentes de Wazuh en todas las maquinas de la fase (Windows y ANS01) y
+# Sysmon en los Windows, con sus eventos enviados a Wazuh.
+# Documentacion oficial de Wazuh: instalacion del agente en Windows y Linux,
+# y configuracion centralizada (agent.conf del grupo default).
+
+- name: MON01 - version del servidor y configuracion comun de los agentes
+  hosts: MON01
+  gather_facts: false
+  tasks:
+    - name: Version del servidor de Wazuh
+      ansible.builtin.command: /var/ossec/bin/wazuh-control info -v
+      register: version
+      changed_when: false
+
+    - name: Guardar la version para el resto de maquinas
+      ansible.builtin.set_fact:
+        wazuh_version_agente: "{{ version.stdout | trim | regex_replace('^v', '') }}"
+
+    # Todos los agentes estan en el grupo default y reciben este archivo.
+    # Los Windows envian ademas los eventos de Sysmon.
+    - name: Configuracion centralizada del grupo default
+      ansible.builtin.copy:
+        dest: /var/ossec/etc/shared/default/agent.conf
+        owner: wazuh
+        group: wazuh
+        mode: "0660"
+        content: |
+          <agent_config os="Windows">
+            <localfile>
+              <location>Microsoft-Windows-Sysmon/Operational</location>
+              <log_format>eventchannel</log_format>
+            </localfile>
+          </agent_config>
+        validate: /var/ossec/bin/verify-agent-conf -f %s
+
+- name: Windows - agente de Wazuh y Sysmon
+  hosts: windows
+  gather_facts: false
+  vars:
+    version_agente: "{{ hostvars['MON01'].wazuh_version_agente }}"
+  tasks:
+    - name: Carpeta de Sysmon
+      ansible.windows.win_file:
+        path: 'C:\Program Files\Sysmon'
+        state: directory
+
+    - name: Descargar Sysmon (Sysinternals)
+      ansible.windows.win_get_url:
+        url: "{{ sysmon_url }}"
+        dest: 'C:\Program Files\Sysmon\Sysmon.zip'
+        force: false
+
+    - name: Descomprimir Sysmon
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          $Ansible.Changed = $false
+          if (-not (Test-Path 'C:\Program Files\Sysmon\Sysmon64.exe')) {
+              Expand-Archive 'C:\Program Files\Sysmon\Sysmon.zip' -DestinationPath 'C:\Program Files\Sysmon' -Force
+              $Ansible.Changed = $true
+          }
+
+    - name: Configuracion de Sysmon (sysmon-modular, perfil Balanced)
+      ansible.windows.win_copy:
+        src: files/sysmon/sysmonconfig.xml
+        dest: 'C:\Program Files\Sysmon\sysmonconfig.xml'
+      register: config_sysmon
+
+    # Sysmon escribe su cabecera por stderr. Windows PowerShell 5.1 convierte esa
+    # salida en un error (NativeCommandError) cuando se ejecuta por WinRM, asi que
+    # se lanza con win_command, que solo mira el codigo de salida.
+    - name: Estado del servicio de Sysmon
+      ansible.windows.win_service_info:
+        name: Sysmon64
+      register: servicio_sysmon
+
+    - name: Instalar Sysmon con la configuracion
+      ansible.windows.win_command:
+        argv:
+          - 'C:\Program Files\Sysmon\Sysmon64.exe'
+          - -accepteula
+          - -i
+          - 'C:\Program Files\Sysmon\sysmonconfig.xml'
+      when: not servicio_sysmon.exists
+      notify: Reiniciar el agente de Wazuh
+      # En Windows 11 26H2 (y en Windows Server 2025, segun Microsoft Q&A) la
+      # primera instalacion puede fallar con "wevtutil.exe returned failure" al
+      # registrar el manifiesto de eventos; el segundo intento funciona.
+      register: instalar_sysmon
+      until: instalar_sysmon is succeeded
+      retries: 3
+      delay: 15
+
+    - name: Cargar la configuracion nueva en Sysmon
+      ansible.windows.win_command:
+        argv:
+          - 'C:\Program Files\Sysmon\Sysmon64.exe'
+          - -c
+          - 'C:\Program Files\Sysmon\sysmonconfig.xml'
+      when: servicio_sysmon.exists and config_sysmon is changed
+
+    - name: Servicio de Sysmon arrancado y automatico
+      ansible.windows.win_service:
+        name: Sysmon64
+        start_mode: auto
+        state: started
+
+    # El agente va despues de Sysmon: se suscribe a los canales de eventos al
+    # arrancar y, si el canal de Sysmon aun no existe, falla con el error 15007
+    # (ERROR_EVT_CHANNEL_NOT_FOUND) y no lo vuelve a intentar hasta reiniciarse.
+    - name: Descargar el agente de Wazuh {{ version_agente }}
+      ansible.windows.win_get_url:
+        url: "https://packages.wazuh.com/4.x/windows/wazuh-agent-{{ version_agente }}-1.msi"
+        dest: 'C:\Windows\Temp\wazuh-agent-{{ version_agente }}-1.msi'
+        force: false
+
+    - name: Instalar el agente apuntando a MON01
+      ansible.windows.win_package:
+        path: 'C:\Windows\Temp\wazuh-agent-{{ version_agente }}-1.msi'
+        arguments: '/q WAZUH_MANAGER="{{ wazuh_manager_ip }}" WAZUH_AGENT_NAME="{{ inventory_hostname }}"'
+        creates_path: 'C:\Program Files (x86)\ossec-agent\wazuh-agent.exe'
+
+    - name: Servicio del agente arrancado y automatico
+      ansible.windows.win_service:
+        name: WazuhSvc
+        start_mode: auto
+        state: started
+
+  handlers:
+    - name: Reiniciar el agente de Wazuh
+      ansible.windows.win_service:
+        name: WazuhSvc
+        state: restarted
+
+- name: ANS01 - agente de Wazuh
+  hosts: ANS01
+  gather_facts: false
+  become: true
+  vars:
+    version_agente: "{{ hostvars['MON01'].wazuh_version_agente }}"
+  tasks:
+    - name: Clave del repositorio de Wazuh
+      ansible.builtin.shell: |
+        curl -s https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import
+        chmod 644 /usr/share/keyrings/wazuh.gpg
+      args:
+        creates: /usr/share/keyrings/wazuh.gpg
+
+    - name: Repositorio de Wazuh
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/wazuh.list
+        content: "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/4.x/apt/ stable main\n"
+
+    - name: Instalar el agente en la version del servidor
+      ansible.builtin.apt:
+        name: "wazuh-agent={{ version_agente }}-1"
+        update_cache: true
+      environment:
+        WAZUH_MANAGER: "{{ wazuh_manager_ip }}"
+        WAZUH_AGENT_NAME: ANS01
+
+    # Wazuh recomienda no actualizar el agente por encima del servidor
+    - name: Retener la version del agente
+      ansible.builtin.dpkg_selections:
+        name: wazuh-agent
+        selection: hold
+
+    - name: Servicio del agente
+      ansible.builtin.systemd_service:
+        name: wazuh-agent
+        enabled: true
+        state: started
+        daemon_reload: true
+
+- name: Comprobacion en MON01
+  hosts: MON01
+  gather_facts: false
+  tasks:
+    - name: Agentes registrados y activos
+      ansible.builtin.command: /var/ossec/bin/agent_control -l
+      register: agentes
+      changed_when: false
+      # Un agente recien instalado tarda unos segundos en conectar.
+      until: "'Never connected' not in agentes.stdout and 'Disconnected' not in agentes.stdout"
+      retries: 12
+      delay: 10
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ agentes.stdout_lines }}"
