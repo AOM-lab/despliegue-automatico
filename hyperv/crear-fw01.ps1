@@ -38,6 +38,12 @@ Set-VMFirmware  -VMName $nombre -EnableSecureBoot Off
 Set-VMProcessor -VMName $nombre -Count 1
 Set-VMMemory    -VMName $nombre -DynamicMemoryEnabled $false
 Set-VM          -Name   $nombre -AutomaticCheckpointsEnabled $false
+# Sin sincronizacion de hora de Hyper-V: FW01 es la fuente de hora del lab y la
+# toma de internet por NTP. Si no, Hyper-V le impone la hora del equipo anfitrion.
+# Se busca por su Id, porque el nombre del servicio sale traducido.
+Get-VMIntegrationService -VMName $nombre |
+    Where-Object Id -like '*2497F4DE-E9FA-4204-80E4-4B75C46419C0' |
+    Disable-VMIntegrationService
 
 # New-VM crea una tarjeta sin conectar: se quita y se crean las 7 en orden
 Get-VMNetworkAdapter -VMName $nombre | Remove-VMNetworkAdapter

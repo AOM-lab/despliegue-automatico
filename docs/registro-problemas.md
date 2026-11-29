@@ -132,3 +132,17 @@ documentacion. Cada entrada: sintoma, causa, como se comprobo y solucion.
 ### 24. repadmin /replsummary con "operational errors" 110
 - **Sintoma:** ejecutado desde `vagrant winrm`, `repadmin /replsummary` da 0 fallos de replicacion pero "110 - DC0x.aomtech.lab" para el otro controlador.
 - **Causa probable:** doble salto de credenciales. La sesion de WinRM se autentica con NTLM y no puede reenviar las credenciales a un segundo equipo, asi que repadmin no puede consultar al otro DC. Se comprueba ejecutando repadmin en cada DC sobre si mismo.
+
+## Hora del dominio
+
+### 25. El reloj del equipo anfitrion iba 18 segundos adelantado
+- **Sintoma:** DC01 configurado para tomar la hora de FW01 respondia "no time data was available" y seguia con "Local CMOS Clock". En FW01, `ntpq -pn` daba un desfase de unos -17 960 ms con todos los servidores de internet (`leap=11, stratum=16`, sin sincronizar).
+- **Comprobacion:** `w32tm /stripchart /computer:time.windows.com` en el anfitrion: -17,97 s. El anfitrion nunca se habia sincronizado ("Ultima sincronizacion: sin especificar"); su servicio de hora tiene el puerto 123 (svchost) y el peer aparece activo pero sin respuestas, mientras `stripchart` (otro puerto de origen) si recibe la hora. Causa del bloqueo sin confirmar (probablemente fuera del equipo).
+- **Causa en el lab:** el servicio de sincronizacion de hora de Hyper-V copia la hora del anfitrion a las VM. FW01, DC01 y DC02 heredaban el adelanto.
+- **Solucion:** quitar la sincronizacion de hora de Hyper-V a FW01 (`crear-fw01.ps1`) y a los DC (`hyperv/hora-sin-hyperv.ps1`, lanzado por Vagrant tras cada `up`). Se localiza por su Id (`2497F4DE-E9FA-4204-80E4-4B75C46419C0`) porque el nombre sale traducido. En DC01, ademas, el proveedor `VMICTimeProvider` desactivado (recomendacion de Microsoft para el PDC del bosque). Cadena de hora: internet -> FW01 (ntpd) -> DC01 -> DC02 y resto del dominio.
+- **Resultado:** FW01 sincronizado (`leap=00, stratum=2`); DC01 con origen `10.10.10.1,0x8`; DC02 con origen `DC01.aomtech.lab`.
+
+### 26. DC01 corrige la hora poco a poco
+- **Sintoma:** con el origen ya bien, DC01 seguia a -12 s de internet varios minutos despues.
+- **Causa:** comportamiento documentado de W32Time. Si el desfase es menor que `MaxAllowedPhaseOffset` (300 s en equipos del dominio), ajusta el reloj gradualmente en vez de saltar; solo salta si lo supera. 18 s se corrigen de forma gradual.
+- **Solucion:** ninguna, esperar. Fuente: Microsoft Learn, "Windows Time Service Tools and Settings".
