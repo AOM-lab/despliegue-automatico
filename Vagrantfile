@@ -69,6 +69,8 @@ Vagrant.configure("2") do |config|
     "DC02"  => { box: "aom/windows-server-2022", memoria: 3072, red: "LAB-Servidores",   mac: "00155D0A0A0B" },  # 10.10.10.11
     "ADM01" => { box: "aom/windows-11",          memoria: 4096, red: "LAB-Gestion",      mac: "00155D0A1E0A" },  # 10.10.30.10
     "PC01"  => { box: "aom/windows-11",          memoria: 4096, red: "LAB-Trabajadores", mac: "00155D0A1401" },  # DHCP
+    # Fase 2
+    "FS01"  => { box: "aom/windows-server-2022", memoria: 3072, red: "LAB-Servidores",   mac: "00155D0A0A14", disco: 20 },  # 10.10.10.20
   }.each do |nombre, d|
     config.vm.define nombre, autostart: !nombre.start_with?("PC") do |w|
       w.vm.box          = d[:box]
@@ -82,6 +84,13 @@ Vagrant.configure("2") do |config|
         h.memory       = d[:memoria]
         h.cpus         = 2
         h.linked_clone = true
+      end
+      # Disco de datos (FS01: las carpetas compartidas, fuera del disco del sistema)
+      if d[:disco]
+        w.trigger.after :up do |t|
+          t.info = "Anadiendo a #{nombre} el disco de datos"
+          t.run  = { inline: "powershell -NoProfile -File hyperv/agregar-disco.ps1 -VMName #{nombre} -GB #{d[:disco]}" }
+        end
       end
       w.trigger.after :up do |t|
         t.info = "Conectando #{nombre} a #{d[:red]}"

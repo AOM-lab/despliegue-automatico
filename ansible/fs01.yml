@@ -1,0 +1,221 @@
+# Fase 2, FS01: servidor de ficheros con una carpeta por departamento.
+#   1. DC01: grupos de dominio local de cada carpeta (AGDLP) y GPO con la
+#      unidad de red P: para todos los usuarios.
+#   2. FS01: disco de datos, rol de servidor de ficheros, carpetas con sus
+#      permisos NTFS, recurso compartido con enumeracion basada en acceso e
+#      instantaneas (versiones anteriores).
+# Requisitos: FS01 unido al dominio (equipos.yml) y usuarios creados (usuarios.yml).
+
+- name: DC01 - grupos de las carpetas y unidad de red
+  hosts: DC01
+  gather_facts: false
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop
+  vars:
+    ansible_become: true
+    ansible_become_method: runas
+    ansible_become_user: "Administrator@{{ dominio_dns }}"
+    ansible_become_password: "{{ dominio_admin_password }}"
+    grupos_ou: "OU=Grupos,OU=AOMTECH,{{ dominio_dn }}"
+  tasks:
+    - name: DL_<departamento>_Modificar (con el grupo global del departamento)
+      microsoft.ad.group:
+        name: "DL_{{ item.ou }}_Modificar"
+        scope: domainlocal
+        path: "{{ grupos_ou }}"
+        description: "Modificar en {{ fs_recurso }}\\{{ item.ou }} (FS01)"
+        members:
+          set: ["{{ item.grupo }}"]
+      loop: "{{ departamentos }}"
+      loop_control:
+        label: "DL_{{ item.ou }}_Modificar"
+
+    - name: DL_<departamento>_Lectura (con los grupos que leen todas las carpetas)
+      microsoft.ad.group:
+        name: "DL_{{ item.ou }}_Lectura"
+        scope: domainlocal
+        path: "{{ grupos_ou }}"
+        description: "Leer en {{ fs_recurso }}\\{{ item.ou }} (FS01)"
+        members:
+          set: "{{ fs_lectura_todos | reject('equalto', item.grupo) | list }}"
+      loop: "{{ departamentos }}"
+      loop_control:
+        label: "DL_{{ item.ou }}_Lectura"
+
+    # No hay cmdlet para las preferencias de directiva de grupo: se escribe el
+    # archivo Drives.xml en SYSVOL con el formato de MS-GPPREF, se registran las
+    # extensiones de Drive Maps en el lado de usuario de la GPO y se sube la
+    # version de usuario (los 16 bits altos), en AD y en GPT.INI.
+    - name: "GPO {{ fs_gpo }} con la unidad {{ fs_unidad }}:"
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $gpo = Get-GPO -Name '{{ fs_gpo }}' -ErrorAction SilentlyContinue
+          if (-not $gpo) { $gpo = New-GPO -Name '{{ fs_gpo }}' -Comment 'Unidad de red de las carpetas de FS01 (Ansible)'; $Ansible.Changed = $true }
+          $deseado = @'
+          <?xml version="1.0" encoding="utf-8"?>
+          <Drives clsid="{8FDDCC1A-0C3C-43cd-A6B4-71A6DF20DA8C}"><Drive clsid="{935D1B74-9CB8-4e3c-9914-7DD559B7A417}" name="{{ fs_unidad }}:" status="{{ fs_unidad }}:" image="2" changed="2026-11-29 20:00:00" uid="{{ fs_gpo_uid }}"><Properties action="U" thisDrive="NOCHANGE" allDrives="NOCHANGE" userName="" cpassword="" path="\\{{ fs_servidor }}\{{ fs_recurso }}" label="{{ fs_recurso }}" persistent="0" useLetter="1" letter="{{ fs_unidad }}"/></Drive></Drives>
+          '@
+          $deseado = ($deseado -split "`n" | ForEach-Object { $_.Trim() }) -join "`r`n"
+
+          $carpeta = "$env:SystemRoot\SYSVOL\domain\Policies\{$($gpo.Id)}"
+          $dir = "$carpeta\User\Preferences\Drives"
+          $xml = "$dir\Drives.xml"
+          $actual = if (Test-Path $xml) { [IO.File]::ReadAllText($xml) } else { '' }
+          $dn = "CN={$($gpo.Id)},CN=Policies,CN=System,{{ dominio_dn }}"
+          $ext = '[{00000000-0000-0000-0000-000000000000}{2EA1A81B-48E5-45E9-8BB7-A6E3AC170006}][{5794DAFD-BE60-433F-88A2-1A31939AC01F}{2EA1A81B-48E5-45E9-8BB7-A6E3AC170006}]'
+          $obj = Get-ADObject $dn -Properties gPCUserExtensionNames, versionNumber
+          if ($actual -ne $deseado -or $obj.gPCUserExtensionNames -ne $ext) {
+              New-Item -ItemType Directory -Force $dir | Out-Null
+              [IO.File]::WriteAllText($xml, $deseado, (New-Object Text.UTF8Encoding $false))
+              # Version de usuario en los 16 bits altos
+              $version = [int]$obj.versionNumber + 65536
+              Set-ADObject $dn -Replace @{ gPCUserExtensionNames = $ext; versionNumber = $version }
+              $ini = "$carpeta\GPT.INI"
+              $txt = if (Test-Path $ini) { [IO.File]::ReadAllText($ini) } else { "[General]`r`nVersion=0`r`n" }
+              if ($txt -match 'Version=\d+') { $txt = $txt -replace 'Version=\d+', "Version=$version" } else { $txt += "Version=$version`r`n" }
+              [IO.File]::WriteAllText($ini, $txt, [Text.Encoding]::ASCII)
+              $Ansible.Changed = $true
+          }
+
+    - name: Enlazar la GPO al dominio
+      microsoft.ad.gpo:
+        name: "{{ fs_gpo }}"
+        target: "{{ dominio_dn }}"
+        state: present
+
+- name: FS01 - servidor de ficheros
+  hosts: FS01
+  gather_facts: false
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop
+  vars:
+    departamentos: "{{ hostvars['DC01'].departamentos }}"
+    letra: "{{ fs_ruta[0] }}"
+    barra: '\'
+    carpetas: "{{ [fs_ruta] + ([fs_ruta] | product(departamentos | map(attribute='ou')) | map('join', barra) | list) }}"
+    # Permisos de cada carpeta de departamento; "#" es el nombre del departamento
+    permisos_departamento:
+      - { quien: 'BUILTIN\Administrators', derechos: FullControl }
+      - { quien: 'NT AUTHORITY\SYSTEM',    derechos: FullControl }
+      - { quien: "{{ dominio_netbios }}\\DL_#_Modificar", derechos: Modify }
+      - { quien: "{{ dominio_netbios }}\\DL_#_Lectura",   derechos: ReadAndExecute }
+  tasks:
+    - name: Rol de servidor de ficheros
+      ansible.windows.win_feature:
+        name: FS-FileServer
+        state: present
+
+    # El disco de datos lo anade Hyper-V (agregar-disco.ps1). Windows Server
+    # deja los discos nuevos sin conexion, asi que primero se conecta.
+    - name: "Disco de datos ({{ letra }}:)"
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          if (Get-Volume -FileSystemLabel 'Datos' -ErrorAction SilentlyContinue) { return }
+          $ocupada = Get-CimInstance Win32_Volume -Filter "DriveLetter='{{ letra }}:'"
+          if ($ocupada -and $ocupada.DriveType -eq 5) {
+              # Una unidad de CD tiene la letra: se mueve a la Z:
+              $ocupada | Set-CimInstance -Property @{ DriveLetter = 'Z:' }
+          }
+          elseif ($ocupada) { throw "La letra {{ letra }}: ya la usa otro volumen" }
+          $disco = Get-Disk | Where-Object PartitionStyle -eq 'RAW' | Select-Object -First 1
+          if (-not $disco) { throw 'No hay ningun disco de datos sin inicializar (hyperv/agregar-disco.ps1)' }
+          if ($disco.IsOffline)  { Set-Disk -Number $disco.Number -IsOffline $false }
+          if ($disco.IsReadOnly) { Set-Disk -Number $disco.Number -IsReadOnly $false }
+          Initialize-Disk -Number $disco.Number -PartitionStyle GPT
+          New-Partition -DiskNumber $disco.Number -UseMaximumSize -DriveLetter {{ letra }} |
+              Format-Volume -FileSystem NTFS -NewFileSystemLabel 'Datos' -Confirm:$false | Out-Null
+          $Ansible.Changed = $true
+
+    - name: Carpetas
+      ansible.windows.win_file:
+        path: "{{ item }}"
+        state: directory
+      loop: "{{ carpetas }}"
+
+    # Primero los permisos explicitos y despues se corta la herencia sin copiar
+    # lo heredado: asi la carpeta nunca se queda sin permisos por el camino.
+    # La raiz solo deja entrar (esta carpeta, sin heredar) a los usuarios del dominio.
+    - name: Permisos de la raiz
+      ansible.windows.win_acl:
+        path: "{{ fs_ruta }}"
+        user: "{{ item.quien }}"
+        rights: "{{ item.derechos }}"
+        type: allow
+        state: present
+        inherit: "{{ item.herencia }}"
+        propagation: None
+      loop:
+        - { quien: 'BUILTIN\Administrators', derechos: FullControl,    herencia: "ContainerInherit, ObjectInherit" }
+        - { quien: 'NT AUTHORITY\SYSTEM',    derechos: FullControl,    herencia: "ContainerInherit, ObjectInherit" }
+        - { quien: "{{ dominio_netbios }}\\Domain Users", derechos: ReadAndExecute, herencia: "None" }
+      loop_control:
+        label: "{{ item.quien }}"
+
+    - name: Permisos de cada departamento (grupos DL_)
+      ansible.windows.win_acl:
+        path: "{{ fs_ruta }}\\{{ item.0.ou }}"
+        user: "{{ item.1.quien | replace('#', item.0.ou) }}"
+        rights: "{{ item.1.derechos }}"
+        type: allow
+        state: present
+        inherit: "ContainerInherit, ObjectInherit"
+        propagation: None
+      loop: "{{ departamentos | product(permisos_departamento) | list }}"
+      loop_control:
+        label: "{{ item.0.ou }}: {{ item.1.quien | replace('#', item.0.ou) }}"
+
+    - name: Sin herencia del disco (fuera los permisos generales de Users)
+      ansible.windows.win_acl_inheritance:
+        path: "{{ item }}"
+        state: absent
+        reorganize: false
+      loop: "{{ carpetas }}"
+
+    # Permisos del recurso amplios: quien decide es NTFS. list: false activa la
+    # enumeracion basada en acceso: cada uno ve solo las carpetas que puede abrir
+    - name: Recurso compartido {{ fs_recurso }}
+      ansible.windows.win_share:
+        name: "{{ fs_recurso }}"
+        path: "{{ fs_ruta }}"
+        description: "Carpetas de los departamentos"
+        full: Administrators
+        change: Authenticated Users
+        list: false
+        state: present
+
+
+    # Primera instantanea (crea el almacenamiento de VSS en el propio disco) y
+    # limite de espacio
+    - name: "Versiones anteriores del disco {{ letra }}:"
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $vol = Get-CimInstance Win32_Volume -Filter "DriveLetter='{{ letra }}:'"
+          if (-not (Get-CimInstance Win32_ShadowCopy | Where-Object VolumeName -eq $vol.DeviceID)) {
+              $r = Invoke-CimMethod -ClassName Win32_ShadowCopy -MethodName Create -Arguments @{ Volume = '{{ letra }}:\'; Context = 'ClientAccessible' }
+              if ($r.ReturnValue -ne 0) { throw "Win32_ShadowCopy.Create devolvio $($r.ReturnValue)" }
+              $Ansible.Changed = $true
+          }
+          $almacen = vssadmin list shadowstorage /for={{ letra }}: | Out-String
+          if ($almacen -notmatch [regex]::Escape('({{ fs_vss_max }})')) {
+              vssadmin resize shadowstorage /for={{ letra }}: /on={{ letra }}: /maxsize={{ fs_vss_max }} | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw "vssadmin resize shadowstorage fallo ($LASTEXITCODE)" }
+              $Ansible.Changed = $true
+          }
+
+    - name: Instantaneas programadas
+      community.windows.win_scheduled_task:
+        name: "LAB - Instantaneas de {{ letra }}"
+        description: "Versiones anteriores de las carpetas de FS01 (Ansible)"
+        actions:
+          - path: powershell.exe
+            arguments: >-
+              -NoProfile -Command "Invoke-CimMethod -ClassName Win32_ShadowCopy -MethodName Create -Arguments @{ Volume = '{{ letra }}:\'; Context = 'ClientAccessible' }"
+        triggers: "{{ fs_vss_disparadores }}"
+        username: SYSTEM
+        run_level: highest
+        state: present

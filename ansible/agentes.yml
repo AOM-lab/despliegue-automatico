@@ -180,8 +180,9 @@
       ansible.builtin.command: /var/ossec/bin/agent_control -l
       register: agentes
       changed_when: false
-      # Un agente recien instalado tarda unos segundos en conectar.
-      until: "'Never connected' not in agentes.stdout and 'Disconnected' not in agentes.stdout"
+      # Un agente recien instalado tarda unos segundos en conectar (Pending:
+      # registrado, pero aun sin terminar la conexion con el servidor).
+      until: "'Never connected' not in agentes.stdout and 'Disconnected' not in agentes.stdout and 'Pending' not in agentes.stdout"
       retries: 12
       delay: 10
 
