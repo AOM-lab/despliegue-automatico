@@ -104,6 +104,9 @@ Playbook 'directivas.yml'
 
 Paso 'Monitorizacion: agentes de Wazuh y Sysmon'
 Playbook 'agentes.yml'
+
+Paso 'ADM01: herramientas de administracion (RSAT)'
+Playbook 'adm01.yml'
 Playbook 'comprobar.yml'
 
 if (-not $SinCerrar) {
