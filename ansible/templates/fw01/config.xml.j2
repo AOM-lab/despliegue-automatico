@@ -274,28 +274,29 @@
       <Filter version="1.0.6" persisted_at="1795873011.36" description="Firewall rules (new)">
         <general/>
         <rules>
-          <rule uuid="c6fcd41a-4715-444d-9930-97693283a07a">
+{% for r in fw_reglas %}
+          <rule uuid="{{ r.uuid | default(('fw01-regla-' ~ r.desc) | to_uuid) }}">
             <enabled>1</enabled>
             <statetype>keep</statetype>
             <state-policy/>
-            <sequence>111</sequence>
+            <sequence>{{ 100 + loop.index * 10 }}</sequence>
             <action>pass</action>
             <quick>1</quick>
             <interfacenot>0</interfacenot>
-            <interface>opt3</interface>
+            <interface>{{ r.interfaz }}</interface>
             <received-on-not>0</received-on-not>
             <received-on/>
             <direction>in</direction>
             <ipprotocol>inet</ipprotocol>
-            <protocol>TCP</protocol>
+            <protocol>{{ r.proto }}</protocol>
             <icmptype/>
             <icmp6type/>
-            <source_net>opt3</source_net>
+            <source_net>{{ r.origen }}</source_net>
             <source_not>0</source_not>
             <source_port/>
-            <destination_net>(self)</destination_net>
-            <destination_not>0</destination_not>
-            <destination_port>ssh</destination_port>
+            <destination_net>{{ r.destino }}</destination_net>
+            <destination_not>{{ 1 if r.destino_no | default(false) else 0 }}</destination_not>
+            <destination_port>{{ r.puerto }}</destination_port>
             <divert-to/>
             <gateway/>
             <replyto/>
@@ -332,70 +333,10 @@
             <tos/>
             <shaper1/>
             <shaper2/>
-            <description>Admin SSH desde GESTION</description>
+            <description>{{ r.desc }}</description>
             <audit/>
           </rule>
-          <rule uuid="0325df2e-607e-463d-acfc-66053a7ddd5c">
-            <enabled>1</enabled>
-            <statetype>keep</statetype>
-            <state-policy/>
-            <sequence>211</sequence>
-            <action>pass</action>
-            <quick>1</quick>
-            <interfacenot>0</interfacenot>
-            <interface>opt3</interface>
-            <received-on-not>0</received-on-not>
-            <received-on/>
-            <direction>in</direction>
-            <ipprotocol>inet</ipprotocol>
-            <protocol>TCP</protocol>
-            <icmptype/>
-            <icmp6type/>
-            <source_net>opt3</source_net>
-            <source_not>0</source_not>
-            <source_port/>
-            <destination_net>(self)</destination_net>
-            <destination_not>0</destination_not>
-            <destination_port>https</destination_port>
-            <divert-to/>
-            <gateway/>
-            <replyto/>
-            <disablereplyto>0</disablereplyto>
-            <log>1</log>
-            <allowopts>0</allowopts>
-            <nosync>0</nosync>
-            <nopfsync>0</nopfsync>
-            <statetimeout/>
-            <udp-first/>
-            <udp-multiple/>
-            <udp-single/>
-            <max-src-nodes/>
-            <max-src-states/>
-            <max-src-conn/>
-            <max/>
-            <max-src-conn-rate/>
-            <max-src-conn-rates/>
-            <max-pkt-rate-number/>
-            <max-pkt-rate-seconds/>
-            <overload/>
-            <adaptivestart/>
-            <adaptiveend/>
-            <prio/>
-            <set-prio/>
-            <set-prio-low/>
-            <tag/>
-            <tagged/>
-            <tcpflags1/>
-            <tcpflags2/>
-            <tcpflags_any>0</tcpflags_any>
-            <categories/>
-            <sched/>
-            <tos/>
-            <shaper1/>
-            <shaper2/>
-            <description>Admin web desde GESTION</description>
-            <audit/>
-          </rule>
+{% endfor %}
         </rules>
         <snatrules/>
         <npt/>
@@ -408,7 +349,27 @@
         <geoip>
           <url/>
         </geoip>
-        <aliases/>
+        <aliases>
+{% for a in fw_alias %}
+          <alias uuid="{{ ('fw01-alias-' ~ a.nombre) | to_uuid }}">
+            <enabled>1</enabled>
+            <name>{{ a.nombre }}</name>
+            <type>{{ a.tipo }}</type>
+            <path_expression/>
+            <proto/>
+            <interface/>
+            <counters>0</counters>
+            <updatefreq/>
+            <content>{{ a.contenido | join('\n') }}</content>
+            <password/>
+            <username/>
+            <authtype/>
+            <expire/>
+            <categories/>
+            <description>{{ a.desc }}</description>
+          </alias>
+{% endfor %}
+        </aliases>
       </Alias>
       <Category version="1.0.0" persisted_at="1795778579.03" description="Firewall categories">
         <categories/>
@@ -984,7 +945,7 @@
   </OPNsense>
   <revision>
     <username>ansible</username>
-    <description>Configuracion base de FW01 (ansible/files/fw01/config.xml)</description>
+    <description>Configuracion de FW01 generada por Ansible (ansible/templates/fw01/config.xml.j2)</description>
     <time>0</time>
   </revision>
   <hasync version="1.0.2" persisted_at="1795778578.68" description="HA sync">

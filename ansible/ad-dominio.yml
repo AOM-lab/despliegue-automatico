@@ -30,6 +30,11 @@
               Set-NetIPInterface -InterfaceAlias 'LAB' -AddressFamily IPv4 -InterfaceMetric 100
               $Ansible.Changed = $true
           }
+          # Las demas redes del lab, siempre por FW01 (aunque exista la ruta por defecto del Default Switch)
+          if (-not (Get-NetRoute -DestinationPrefix '{{ red_lab }}' -InterfaceAlias 'LAB' -ErrorAction SilentlyContinue)) {
+              New-NetRoute -DestinationPrefix '{{ red_lab }}' -InterfaceAlias 'LAB' -NextHop '{{ gw_lab }}' | Out-Null
+              $Ansible.Changed = $true
+          }
 
     # La tarjeta de aprovisionamiento (Default Switch) no forma parte del lab:
     # su IP no debe publicarse en el DNS del dominio (paso 1 de Microsoft para
@@ -185,3 +190,43 @@
           ipconfig /registerdns | Out-Null
           nltest /dsregdns
       when: cliente_dns is changed
+
+- name: Hora del dominio y DNS externo
+  hosts: dominio
+  gather_facts: false
+  tasks:
+    # Lo que no es del dominio se pregunta a FW01 (Unbound)
+    - name: Reenviador DNS hacia FW01
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $actual = @((Get-DnsServerForwarder).IPAddress | ForEach-Object { $_.IPAddressToString }) -join ','
+          if ($actual -ne '{{ gw_lab }}') {
+              Set-DnsServerForwarder -IPAddress '{{ gw_lab }}'
+              $Ansible.Changed = $true
+          }
+
+    # DC01 tiene el rol de emulador PDC: es la fuente de hora del dominio.
+    # Microsoft: en el PDC del bosque se desactiva la hora de Hyper-V
+    # (VMICTimeProvider) y se usa una fuente NTP externa, aqui FW01.
+    - name: DC01 toma la hora de FW01
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $vmic = 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders\VMICTimeProvider'
+          if ((Get-ItemProperty $vmic).Enabled -ne 0) {
+              Set-ItemProperty $vmic -Name Enabled -Value 0 -Type DWord
+              $Ansible.Changed = $true
+          }
+          $par = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters'
+          $cfg = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Config'
+          if ($par.NtpServer -ne '{{ gw_lab }},0x8' -or $par.Type -ne 'NTP' -or $cfg.AnnounceFlags -ne 5) {
+              w32tm /config "/manualpeerlist:{{ gw_lab }},0x8" /syncfromflags:manual /reliable:yes /update | Out-Null
+              $Ansible.Changed = $true
+          }
+          if ($Ansible.Changed) {
+              Restart-Service w32time
+              Start-Sleep -Seconds 5
+              w32tm /resync /rediscover | Out-Null
+          }
+      when: inventory_hostname == 'DC01'

@@ -1,0 +1,47 @@
+# Reglas de FW01. Politica: todo bloqueado y solo se abre lo de esta lista.
+# Sale de la tabla de la documentacion (apartado 6, "Funcionamiento interno").
+#
+# Interfaces de OPNsense:
+#   opt1 SERVIDORES 10.10.10.0/24   opt4 COPIAS 10.10.40.0/24
+#   opt2 TRABAJADORES 10.10.20.0/24 opt5 DMZ 10.10.50.0/24
+#   opt3 GESTION 10.10.30.0/24      opt6 EXTERNA 203.0.113.0/24
+# Cada regla se pone en la interfaz por la que ENTRA el trafico (la del origen).
+# "opt2" como origen = toda la red de esa interfaz. "(self)" = el propio FW01.
+
+fw_alias:
+  - { nombre: redes_lab,   tipo: network, contenido: ["{{ red_lab }}"],         desc: "Redes internas del lab" }
+  - { nombre: dcs,         tipo: host,    contenido: [10.10.10.10, 10.10.10.11], desc: "DC01 y DC02" }
+  - { nombre: dc_tcpudp,   tipo: port,    contenido: [53, 88, 389, 464],         desc: "DNS, Kerberos, LDAP y cambio de contrasena" }
+  - { nombre: dc_tcp,      tipo: port,    contenido: [135, 445, 3268],           desc: "RPC, SMB (GPO) y catalogo global" }
+  - { nombre: admin_adm01, tipo: port,    contenido: [22, 3389, 5985, 5986],     desc: "SSH, RDP y WinRM" }
+  - { nombre: admin_ans01, tipo: port,    contenido: [22, 5985, 5986],           desc: "SSH y WinRM" }
+  - { nombre: web,         tipo: port,    contenido: [80, 443],                  desc: "Navegar" }
+  - { nombre: wazuh,       tipo: port,    contenido: [1514, 1515],               desc: "Eventos y registro de agentes de Wazuh" }
+
+fw_reglas:
+  # --- GESTION: administracion del propio FW01 (sustituye al anti-lockout) ---
+  - { interfaz: opt3, proto: TCP, origen: opt3, destino: "(self)", puerto: ssh,   desc: "Admin SSH desde GESTION", uuid: c6fcd41a-4715-444d-9930-97693283a07a }
+  - { interfaz: opt3, proto: TCP, origen: opt3, destino: "(self)", puerto: https, desc: "Admin web desde GESTION", uuid: 0325df2e-607e-463d-acfc-66053a7ddd5c }
+
+  # --- GESTION: administrar el resto de redes ---
+  - { interfaz: opt3, proto: TCP, origen: 10.10.30.10, destino: redes_lab, puerto: admin_adm01, desc: "ADM01 administra todas las redes" }
+  - { interfaz: opt3, proto: TCP, origen: 10.10.30.30, destino: redes_lab, puerto: admin_ans01, desc: "ANS01 aplica la configuracion" }
+
+  # --- TRABAJADORES ---
+  - { interfaz: opt2, proto: TCP/UDP, origen: opt2, destino: dcs, puerto: dc_tcpudp,     desc: "Trabajadores a los DC: DNS, Kerberos, LDAP, contrasena" }
+  - { interfaz: opt2, proto: TCP,     origen: opt2, destino: dcs, puerto: dc_tcp,        desc: "Trabajadores a los DC: RPC, SMB, catalogo global" }
+  - { interfaz: opt2, proto: TCP,     origen: opt2, destino: dcs, puerto: "49152-65535", desc: "Trabajadores a los DC: RPC dinamicos" }
+  - { interfaz: opt2, proto: UDP,     origen: opt2, destino: dcs, puerto: "123",         desc: "Trabajadores a los DC: hora" }
+  - { interfaz: opt2, proto: TCP,     origen: opt2, destino: 10.10.10.20, puerto: "445", desc: "Trabajadores a FS01: carpetas (fase 2)" }
+  - { interfaz: opt2, proto: TCP,     origen: opt2, destino: 10.10.10.40, puerto: "443", desc: "Trabajadores a APP01: plataforma (fase 2)" }
+  - { interfaz: opt2, proto: TCP,     origen: opt2, destino: redes_lab, destino_no: true, puerto: web, desc: "Trabajadores a internet" }
+
+  # --- SERVIDORES: los DC usan a FW01 como DNS de reenvio y fuente de hora ---
+  - { interfaz: opt1, proto: TCP/UDP, origen: dcs,         destino: "(self)", puerto: "53",  desc: "DC01 y DC02 reenvian DNS a FW01" }
+  - { interfaz: opt1, proto: UDP,     origen: 10.10.10.10, destino: "(self)", puerto: "123", desc: "DC01 (emulador PDC) toma la hora de FW01" }
+
+  # --- Todas las redes a MON01 (Wazuh) ---
+  - { interfaz: opt1, proto: TCP, origen: opt1, destino: 10.10.30.20, puerto: wazuh, desc: "SERVIDORES a MON01 (Wazuh)" }
+  - { interfaz: opt2, proto: TCP, origen: opt2, destino: 10.10.30.20, puerto: wazuh, desc: "TRABAJADORES a MON01 (Wazuh)" }
+  - { interfaz: opt4, proto: TCP, origen: opt4, destino: 10.10.30.20, puerto: wazuh, desc: "COPIAS a MON01 (Wazuh)" }
+  - { interfaz: opt5, proto: TCP, origen: opt5, destino: 10.10.30.20, puerto: wazuh, desc: "DMZ a MON01 (Wazuh)" }
