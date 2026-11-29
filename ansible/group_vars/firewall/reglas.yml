@@ -45,6 +45,12 @@ fw_reglas:
   - { interfaz: opt2, proto: TCP,     origen: opt2, destino: 10.10.10.40, puerto: "443", desc: "Trabajadores a APP01: plataforma (fase 2)" }
   - { interfaz: opt2, proto: TCP,     origen: opt2, destino: redes_lab, destino_no: true, puerto: web, desc: "Trabajadores a internet" }
 
+  # --- Salida a internet para actualizaciones (Windows Update, apt, Wazuh) ---
+  # Solo salida: desde internet no se abre nada. Para un entorno real: WSUS o
+  # un proxy que solo deje salir a los dominios de actualizacion.
+  - { interfaz: opt1, proto: TCP, origen: opt1, destino: redes_lab, destino_no: true, puerto: web, desc: "Servidores a internet (actualizaciones)" }
+  - { interfaz: opt3, proto: TCP, origen: opt3, destino: redes_lab, destino_no: true, puerto: web, desc: "Gestion a internet (actualizaciones)" }
+
   # --- DHCP de los puestos (DC01 y DC02, con FW01 como relay) ---
   # El relay recibe las difusiones de los puestos por su cuenta (no pasan por
   # estas reglas). Hacen falta: las respuestas de los DC al relay y las

@@ -46,6 +46,12 @@ Vagrant.configure("2") do |config|
       h.cpus         = 4
       h.linked_clone = true
     end
+    # Segundo disco: la base de datos de vulnerabilidades de Wazuh ocupa unos
+    # 13 GB y Wazuh recomienda 50 GB para los datos
+    mon.trigger.after :up do |t|
+      t.info = "Anadiendo a MON01 el disco de datos"
+      t.run  = { inline: "powershell -NoProfile -File hyperv/agregar-disco.ps1 -VMName MON01 -GB 40" }
+    end
     mon.trigger.after :up do |t|
       t.info = "Conectando MON01 a LAB-Gestion"
       t.run  = { inline: "powershell -NoProfile -File hyperv/agregar-nic.ps1 -VMName MON01 -SwitchName LAB-Gestion -Mac 00155D0A1E14" }  # 10.10.30.20

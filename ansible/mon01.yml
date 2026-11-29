@@ -1,13 +1,24 @@
 # MON01: disco, red del lab, hora y Wazuh (asistente oficial, todo en uno).
+# Requisito: el disco de datos de Hyper-V (lo anade Vagrant al hacer up).
 
 - name: MON01 - sistema
   hosts: MON01
   gather_facts: false
   tasks:
-    # La plantilla de Ubuntu deja la mitad del disco sin usar (LVM).
-    # Wazuh pide 50 GB; con el disco completo quedan unos 37 GB, suficientes
-    # para los pocos equipos del lab.
-    - name: Usar todo el disco en /
+    # Disco: la plantilla de Ubuntu deja la mitad del disco sin usar (LVM) y
+    # Hyper-V le anade un segundo disco de 40 GB (hyperv/agregar-disco.ps1).
+    # Los dos se suman a /. La base de datos de vulnerabilidades de Wazuh ocupa
+    # unos 13 GB y Wazuh recomienda 50 GB para los datos.
+    - name: Detectar el disco de datos anadido en caliente
+      ansible.builtin.shell: for h in /sys/class/scsi_host/host*/scan; do echo "- - -" > $h; done
+      changed_when: false
+
+    - name: Disco de datos dentro del grupo de volumenes
+      community.general.lvg:
+        vg: ubuntu-vg
+        pvs: /dev/sda3,/dev/sdb
+
+    - name: Usar todo el espacio en /
       community.general.lvol:
         vg: ubuntu-vg
         lv: ubuntu-lv
@@ -87,13 +98,43 @@
       async: 3600
       poll: 30
 
-    - name: Contrasena del usuario admin del panel
-      ansible.builtin.shell: >
-        tar -O -xf /root/wazuh-install-files.tar wazuh-install-files/wazuh-passwords.txt
-        | grep -A1 "username: 'admin'" | grep password
-      register: admin
+    # Los paquetes descargados durante la instalacion (1,8 GB) ya no hacen falta
+    - name: Vaciar la cache de apt
+      ansible.builtin.command: apt-get clean
       changed_when: false
+
+    # Contrasena fija de admin (credenciales del lab) con la herramienta
+    # oficial de Wazuh. En un despliegue todo en uno, la herramienta actualiza
+    # tambien los sitios que la usan (Filebeat). Solo se cambia si no funciona ya.
+    - name: Comprobar la contrasena de admin
+      ansible.builtin.uri:
+        url: https://127.0.0.1:9200
+        user: admin
+        password: "{{ wazuh_admin_password }}"
+        force_basic_auth: true
+        validate_certs: false
+        status_code: [200, 401]
+      register: prueba_admin
+
+    - name: Fijar la contrasena de admin
+      ansible.builtin.command: >
+        bash /usr/share/wazuh-indexer/plugins/opensearch-security/tools/wazuh-passwords-tool.sh
+        -u admin -p {{ wazuh_admin_password }}
+      when: prueba_admin.status == 401
+
+    - name: Reiniciar Filebeat y el panel tras el cambio
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: restarted
+      loop: [filebeat, wazuh-dashboard]
+      when: prueba_admin.status == 401
+
+    - name: Filebeat conecta con el indexador
+      ansible.builtin.command: filebeat test output
+      register: filebeat
+      changed_when: false
+      failed_when: "'talk to server... OK' not in filebeat.stdout"
 
     - name: Acceso al panel
       ansible.builtin.debug:
-        msg: "https://{{ ip_lab }} (desde la red de Gestion) - usuario admin - {{ admin.stdout | trim }}"
+        msg: "https://{{ ip_lab }} (desde la red de Gestion) - usuario admin - contrasena en credenciales.yml (wazuh_admin_password)"

@@ -19,3 +19,7 @@ dsrm_password: "Dsrm2026!"
 
 # Secreto compartido de la conmutacion por error del DHCP (DC01 y DC02)
 dhcp_failover_secreto: "Dhcp2026!"
+
+# Panel de Wazuh (MON01): usuario admin. Requisitos de Wazuh: 8-64 caracteres,
+# mayuscula, minuscula, numero y uno de estos simbolos: .*+?-
+wazuh_admin_password: "Wazuh2026*"
