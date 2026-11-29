@@ -1,0 +1,4 @@
+# Wazuh: asistente de instalacion oficial, todo en uno (indexador, servidor y panel)
+# https://documentation.wazuh.com/current/quickstart.html
+wazuh_version: "4.14"
+wazuh_instalador_url: "https://packages.wazuh.com/{{ wazuh_version }}/wazuh-install.sh"

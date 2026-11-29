@@ -5,6 +5,9 @@
 # FW01 (OPNsense): usuario root
 fw01_root_password: "Prueba2026"
 
+# Plantilla de Ubuntu: usuario vagrant
+linux_plantilla_password: "vagrant"
+
 # Plantilla de Windows: usuario vagrant (lo usan Vagrant y Ansible)
 windows_plantilla_password: "vagrant"
 

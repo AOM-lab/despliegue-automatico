@@ -34,6 +34,28 @@ Vagrant.configure("2") do |config|
     end
   end
 
+  # MON01: Wazuh (Ubuntu 24.04), red LAB-Gestion. 8 GB y 4 CPU: requisitos de
+  # Wazuh para un servidor todo en uno con hasta 25 agentes
+  config.vm.define "MON01" do |mon|
+    mon.vm.box      = "aom/ubuntu-2404"
+    mon.vm.hostname = "MON01"
+    mon.vm.network "public_network", bridge: "Default Switch"
+    mon.vm.provider "hyperv" do |h|
+      h.vmname       = "MON01"
+      h.memory       = 8192
+      h.cpus         = 4
+      h.linked_clone = true
+    end
+    mon.trigger.after :up do |t|
+      t.info = "Conectando MON01 a LAB-Gestion"
+      t.run  = { inline: "powershell -NoProfile -File hyperv/agregar-nic.ps1 -VMName MON01 -SwitchName LAB-Gestion -Mac 00155D0A1E14" }  # 10.10.30.20
+    end
+    mon.trigger.after :up do |t|
+      t.info = "Quitando a MON01 la hora de Hyper-V"
+      t.run  = { inline: "powershell -NoProfile -File hyperv/hora-sin-hyperv.ps1 -VMName MON01" }
+    end
+  end
+
   # Maquinas Windows. MAC de la tarjeta LAB: 00-15-5D-0A-<red>-<host> en
   # hexadecimal (0A = 10, 14 = 20, 1E = 30). PC01 recibe la IP por DHCP.
   {

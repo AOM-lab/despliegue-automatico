@@ -13,6 +13,20 @@ all:
           ansible_user: root
           ansible_password: "{{ fw01_root_password }}"
           ansible_python_interpreter: /usr/local/bin/python3
+    # Servidores Ubuntu (salvo ANS01, que es local)
+    linux:
+      hosts:
+        MON01:
+          ip_lab: 10.10.30.20
+          mac_lab: "00:15:5d:0a:1e:14"
+          gw_lab: 10.10.30.1
+      vars:
+        ansible_host: "{{ ips_despliegue[inventory_hostname] }}"
+        ansible_user: vagrant
+        ansible_password: "{{ linux_plantilla_password }}"
+        ansible_become: true
+        ansible_become_password: "{{ linux_plantilla_password }}"
+        ansible_python_interpreter: /usr/bin/python3
     windows:
       children:
         # Controladores de dominio (red Servidores)

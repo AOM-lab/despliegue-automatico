@@ -1,0 +1,99 @@
+# MON01: disco, red del lab, hora y Wazuh (asistente oficial, todo en uno).
+
+- name: MON01 - sistema
+  hosts: MON01
+  gather_facts: false
+  tasks:
+    # La plantilla de Ubuntu deja la mitad del disco sin usar (LVM).
+    # Wazuh pide 50 GB; con el disco completo quedan unos 37 GB, suficientes
+    # para los pocos equipos del lab.
+    - name: Usar todo el disco en /
+      community.general.lvol:
+        vg: ubuntu-vg
+        lv: ubuntu-lv
+        size: 100%VG
+        resizefs: true
+
+    # Tarjeta del lab localizada por su MAC (como en los Windows), IP fija y
+    # ruta a las demas redes por FW01 (para responder a los agentes).
+    - name: Red del lab
+      ansible.builtin.copy:
+        dest: /etc/netplan/60-lab.yaml
+        mode: "0600"
+        content: |
+          network:
+            version: 2
+            ethernets:
+              lab:
+                match:
+                  macaddress: "{{ mac_lab }}"
+                set-name: lab
+                addresses: [{{ ip_lab }}/24]
+                routes:
+                  - to: {{ red_lab }}
+                    via: {{ gw_lab }}
+      notify: Aplicar netplan
+
+    # Hora por NTP desde FW01, como el resto del lab
+    - name: Carpeta de configuracion de timesyncd
+      ansible.builtin.file:
+        path: /etc/systemd/timesyncd.conf.d
+        state: directory
+        mode: "0755"
+
+    - name: Hora desde FW01
+      ansible.builtin.copy:
+        dest: /etc/systemd/timesyncd.conf.d/lab.conf
+        content: |
+          [Time]
+          NTP={{ gw_lab }}
+      notify: Reiniciar timesyncd
+
+  handlers:
+    - name: Aplicar netplan
+      ansible.builtin.command: netplan apply
+    - name: Reiniciar timesyncd
+      ansible.builtin.service:
+        name: systemd-timesyncd
+        state: restarted
+
+- name: MON01 - Wazuh
+  hosts: MON01
+  gather_facts: false
+  tasks:
+    - name: Descargar el asistente de instalacion de Wazuh {{ wazuh_version }}
+      ansible.builtin.get_url:
+        url: "{{ wazuh_instalador_url }}"
+        dest: /root/wazuh-install.sh
+        mode: "0700"
+
+    # En el primer arranque, las actualizaciones automaticas de Ubuntu pueden
+    # tener apt ocupado; el instalador de Wazuh necesita apt libre
+    - name: Esperar a que apt este libre
+      ansible.builtin.shell: |
+        for i in $(seq 1 60); do
+          fuser /var/lib/dpkg/lock-frontend /var/lib/apt/lists/lock >/dev/null 2>&1 || exit 0
+          sleep 10
+        done
+        exit 1
+      changed_when: false
+
+    # Tarda entre 10 y 20 minutos. Solo se ejecuta si Wazuh no esta instalado.
+    - name: Instalar Wazuh (todo en uno)
+      ansible.builtin.command:
+        cmd: bash /root/wazuh-install.sh -a
+        chdir: /root
+        creates: /var/ossec/bin/wazuh-control
+      async: 3600
+      poll: 30
+
+    - name: Contrasena del usuario admin del panel
+      ansible.builtin.shell: >
+        tar -O -xf /root/wazuh-install-files.tar wazuh-install-files/wazuh-passwords.txt
+        | grep -A1 "username: 'admin'" | grep password
+      register: admin
+      changed_when: false
+
+    - name: Acceso al panel
+      ansible.builtin.debug:
+        msg: "https://{{ ip_lab }} (desde la red de Gestion) - usuario admin - {{ admin.stdout | trim }}"
