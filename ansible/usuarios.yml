@@ -1,0 +1,68 @@
+# Identidad del dominio: grupos globales por departamento, los usuarios del CSV
+# en su OU y su grupo, y las cuentas de administracion de IT (adm.*).
+# Se ejecuta contra DC01; Active Directory lo replica a DC02.
+
+- name: Usuarios y grupos de aomtech.lab
+  hosts: DC01
+  gather_facts: false
+  vars:
+    base_ou: "OU=AOMTECH,{{ dominio_dn }}"
+    admin_ad: "{{ dominio_netbios }}\\Administrator"
+  tasks:
+    - name: Leer el CSV de usuarios (en ANS01)
+      community.general.read_csv:
+        path: "{{ playbook_dir }}/files/usuarios.csv"
+      register: csv
+      delegate_to: localhost
+
+    - name: Grupos globales por departamento
+      microsoft.ad.group:
+        domain_username: "{{ admin_ad }}"
+        domain_password: "{{ dominio_admin_password }}"
+        name: "{{ item.grupo }}"
+        scope: global
+        path: "OU=Grupos,{{ base_ou }}"
+        description: "Personas de {{ item.desc }}"
+      loop: "{{ departamentos }}"
+      loop_control:
+        label: "{{ item.grupo }}"
+
+    - name: Usuarios en su OU y su grupo
+      microsoft.ad.user:
+        domain_username: "{{ admin_ad }}"
+        domain_password: "{{ dominio_admin_password }}"
+        name: "{{ item.nombre }} {{ item.apellidos }}"
+        sam_account_name: "{{ item.usuario }}"
+        upn: "{{ item.usuario }}@{{ dominio_dns }}"
+        firstname: "{{ item.nombre }}"
+        surname: "{{ item.apellidos }}"
+        display_name: "{{ item.nombre }} {{ item.apellidos }}"
+        description: "{{ (departamentos | selectattr('ou', 'equalto', item.departamento) | first).desc }}"
+        path: "OU={{ item.departamento }},OU=Usuarios,{{ base_ou }}"
+        password: "{{ usuarios_password }}"
+        update_password: on_create
+        groups:
+          add: ["{{ (departamentos | selectattr('ou', 'equalto', item.departamento) | first).grupo }}"]
+        state: present
+      loop: "{{ csv.list }}"
+      loop_control:
+        label: "{{ item.usuario }}"
+
+    - name: Cuentas de administracion de IT (adm.*)
+      microsoft.ad.user:
+        domain_username: "{{ admin_ad }}"
+        domain_password: "{{ dominio_admin_password }}"
+        name: "adm.{{ item.usuario }}"
+        sam_account_name: "adm.{{ item.usuario }}"
+        upn: "adm.{{ item.usuario }}@{{ dominio_dns }}"
+        display_name: "{{ item.nombre }} {{ item.apellidos }} (administracion)"
+        description: "Cuenta de administracion de {{ item.usuario }}. Solo desde ADM01"
+        path: "OU=Admins,{{ base_ou }}"
+        password: "{{ admins_password }}"
+        update_password: on_create
+        groups:
+          add: "{{ admins_grupos }}"
+        state: present
+      loop: "{{ csv.list | selectattr('departamento', 'equalto', 'IT') | list }}"
+      loop_control:
+        label: "adm.{{ item.usuario }}"
