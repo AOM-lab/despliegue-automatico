@@ -1,0 +1,109 @@
+# Certificado de servidor de la CA del dominio (CA01) para un Ubuntu, que no
+# esta en el dominio:
+#   1. Confia en la CA raiz del lab (AOMTECH-CA).
+#   2. Si no tiene certificado valido de la CA para al menos 30 dias, genera
+#      su clave y una peticion (CSR) con su nombre, CA01 la firma con la
+#      plantilla WebServer (certreq) y se instala.
+# Resultado: /etc/ssl/lab/<equipo>.crt y .key (grupo cert_grupo, para el servicio).
+#
+# Las tareas de CA01 van delegadas. Al delegar, Ansible usa las variables de
+# conexion de CA01, pero las evalua con el equipo original (inventory_hostname
+# sigue siendo el Ubuntu): por eso la IP de CA01 se fija aqui (ca01_host).
+
+- name: Certificado raiz de {{ ca_nombre }} (en CA01)
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+      $c = Get-ChildItem Cert:\LocalMachine\Root | Where-Object Subject -like 'CN={{ ca_nombre }},*' | Sort-Object NotAfter | Select-Object -Last 1
+      if (-not $c) { throw 'No se encuentra el certificado raiz de {{ ca_nombre }}' }
+      "-----BEGIN CERTIFICATE-----`n" + ([Convert]::ToBase64String($c.RawData, 'InsertLineBreaks') -replace "`r", '') + "`n-----END CERTIFICATE-----`n"
+  delegate_to: "{{ ca_servidor }}"
+  vars:
+    ansible_host: "{{ ca01_host }}"
+    # Las variables de "sudo" del Ubuntu no deben pasar a CA01
+    ansible_become: false
+  register: ca_raiz
+  changed_when: false
+
+- name: Confiar en {{ ca_nombre }}
+  ansible.builtin.copy:
+    dest: /usr/local/share/ca-certificates/{{ ca_nombre | lower }}.crt
+    content: "{{ ca_raiz.output[0] }}"
+    mode: "0644"
+  register: ca_instalada
+
+- name: Actualizar los certificados de confianza
+  ansible.builtin.command: update-ca-certificates
+  when: ca_instalada is changed
+
+- name: Carpeta de los certificados del lab
+  ansible.builtin.file:
+    path: /etc/ssl/lab
+    state: directory
+    mode: "0755"
+
+- name: Comprobar si ya hay un certificado valido de la CA
+  ansible.builtin.shell: |
+    f=/etc/ssl/lab/{{ inventory_hostname | lower }}.crt
+    [ -f "$f" ] || { echo NO; exit 0; }
+    openssl verify -CAfile /usr/local/share/ca-certificates/{{ ca_nombre | lower }}.crt "$f" >/dev/null 2>&1 &&
+      openssl x509 -checkend 2592000 -noout -in "$f" >/dev/null && echo SI || echo NO
+  register: cert_valido
+  changed_when: false
+
+- name: Pedir el certificado a CA01
+  when: "'NO' in cert_valido.stdout"
+  block:
+    - name: Clave y peticion (CSR) con el nombre del equipo
+      ansible.builtin.command: >-
+        openssl req -new -newkey rsa:2048 -nodes
+        -keyout /etc/ssl/lab/{{ inventory_hostname | lower }}.key
+        -out /etc/ssl/lab/{{ inventory_hostname | lower }}.csr
+        -subj "/CN={{ inventory_hostname | lower }}.{{ dominio_dns }}"
+        -addext "subjectAltName=DNS:{{ inventory_hostname | lower }}.{{ dominio_dns }},DNS:{{ inventory_hostname | lower }}"
+
+    - name: Leer la peticion
+      ansible.builtin.slurp:
+        src: /etc/ssl/lab/{{ inventory_hostname | lower }}.csr
+      register: csr
+
+    # La plantilla WebServer permite que el nombre venga en la peticion. Puede
+    # pedirla el administrador del dominio (Domain Admins)
+    - name: CA01 firma la peticion (plantilla WebServer)
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          $dir = "$env:TEMP\certificados-linux"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $csr = "$dir\{{ inventory_hostname | lower }}.csr"
+          $cer = "$dir\{{ inventory_hostname | lower }}.cer"
+          [IO.File]::WriteAllText($csr, [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String('{{ csr.content }}')))
+          Remove-Item $cer -ErrorAction SilentlyContinue
+          # certreq es un programa externo: se mira su codigo de salida, no sus mensajes
+          $ErrorActionPreference = 'Continue'
+          $salida = certreq -q -submit -config "{{ ca_servidor | lower }}.{{ dominio_dns }}\{{ ca_nombre }}" -attrib "CertificateTemplate:WebServer" $csr $cer 2>&1 | Out-String
+          $ErrorActionPreference = 'Stop'
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $cer)) { throw "certreq fallo ($LASTEXITCODE): $salida" }
+          [IO.File]::ReadAllText($cer) -replace "`r", ''
+      delegate_to: "{{ ca_servidor }}"
+      vars:
+        ansible_host: "{{ ca01_host }}"
+        ansible_become: true
+        ansible_become_method: runas
+        ansible_become_user: "Administrator@{{ dominio_dns }}"
+        ansible_become_password: "{{ dominio_admin_password }}"
+      register: firmado
+
+    - name: Instalar el certificado
+      ansible.builtin.copy:
+        dest: /etc/ssl/lab/{{ inventory_hostname | lower }}.crt
+        content: "{{ firmado.output[0] }}"
+        mode: "0644"
+
+- name: Permisos de la clave (solo root y el grupo del servicio)
+  ansible.builtin.file:
+    path: /etc/ssl/lab/{{ inventory_hostname | lower }}.key
+    owner: root
+    group: "{{ cert_grupo }}"
+    mode: "0640"

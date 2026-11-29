@@ -26,6 +26,7 @@ fw_reglas:
   # --- GESTION: administrar el resto de redes ---
   - { interfaz: opt3, proto: TCP, origen: 10.10.30.10, destino: redes_lab, puerto: admin_adm01, desc: "ADM01 administra todas las redes" }
   - { interfaz: opt3, proto: TCP, origen: 10.10.30.30, destino: redes_lab, puerto: admin_ans01, desc: "ANS01 aplica la configuracion" }
+  - { interfaz: opt3, proto: TCP, origen: 10.10.30.10, destino: 10.10.10.30, puerto: "5432",    desc: "ADM01 administra la base de datos de DB01 (fase 2)" }
 
   # --- GESTION: los Ubuntu (MON01, ANS01) toman la hora de FW01 ---
   - { interfaz: opt3, proto: UDP, origen: opt3, destino: "(self)", puerto: "123", desc: "Gestion toma la hora de FW01" }

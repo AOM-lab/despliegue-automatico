@@ -62,6 +62,27 @@ Vagrant.configure("2") do |config|
     end
   end
 
+  # DB01: PostgreSQL (Ubuntu 24.04), red LAB-Servidores
+  config.vm.define "DB01" do |db|
+    db.vm.box      = "aom/ubuntu-2404"
+    db.vm.hostname = "DB01"
+    db.vm.network "public_network", bridge: "Default Switch"
+    db.vm.provider "hyperv" do |h|
+      h.vmname       = "DB01"
+      h.memory       = 4096
+      h.cpus         = 2
+      h.linked_clone = true
+    end
+    db.trigger.after :up do |t|
+      t.info = "Conectando DB01 a LAB-Servidores"
+      t.run  = { inline: "powershell -NoProfile -File hyperv/agregar-nic.ps1 -VMName DB01 -SwitchName LAB-Servidores -Mac 00155D0A0A1E" }  # 10.10.10.30
+    end
+    db.trigger.after :up do |t|
+      t.info = "Quitando a DB01 la hora de Hyper-V"
+      t.run  = { inline: "powershell -NoProfile -File hyperv/hora-sin-hyperv.ps1 -VMName DB01" }
+    end
+  end
+
   # Maquinas Windows. MAC de la tarjeta LAB: 00-15-5D-0A-<red>-<host> en
   # hexadecimal (0A = 10, 14 = 20, 1E = 30). PC01 recibe la IP por DHCP.
   {

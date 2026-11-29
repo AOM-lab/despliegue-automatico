@@ -1,4 +1,4 @@
-# Agentes de Wazuh en todas las maquinas de la fase (Windows y ANS01) y
+# Agentes de Wazuh en todas las maquinas del lab (Windows, ANS01 y los Ubuntu) y
 # Sysmon en los Windows, con sus eventos enviados a Wazuh.
 # Documentacion oficial de Wazuh: instalacion del agente en Windows y Linux,
 # y configuracion centralizada (agent.conf del grupo default).
@@ -132,8 +132,9 @@
         name: WazuhSvc
         state: restarted
 
-- name: ANS01 - agente de Wazuh
-  hosts: ANS01
+- name: Ubuntu - agente de Wazuh
+  # ANS01 y los Ubuntu del lab, salvo MON01 (es el servidor de Wazuh)
+  hosts: "ANS01:linux:!MON01"
   gather_facts: false
   become: true
   vars:
@@ -157,7 +158,7 @@
         update_cache: true
       environment:
         WAZUH_MANAGER: "{{ wazuh_manager_ip }}"
-        WAZUH_AGENT_NAME: ANS01
+        WAZUH_AGENT_NAME: "{{ inventory_hostname }}"
 
     # Wazuh recomienda no actualizar el agente por encima del servidor
     - name: Retener la version del agente
