@@ -1,0 +1,47 @@
+---
+# ADM01: herramientas de administracion remota del servidor (RSAT).
+# En Windows 11 las RSAT son "caracteristicas a peticion" (capabilities) y se
+# descargan de Windows Update, por eso ADM01 necesita salida a internet (80/443
+# por FW01). Modulo oficial: ansible.windows.win_capability.
+#
+# La tarea se ejecuta como SYSTEM: la instalacion usa Windows Update, que no
+# funciona con el inicio de sesion de red de WinRM.
+
+- name: ADM01 - RSAT
+  hosts: ADM01
+  gather_facts: false
+  vars:
+    rsat_herramientas:
+      - Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0
+      - Rsat.GroupPolicy.Management.Tools~~~~0.0.1.0
+      - Rsat.Dns.Tools~~~~0.0.1.0
+      - Rsat.DHCP.Tools~~~~0.0.1.0
+      - Rsat.ServerManager.Tools~~~~0.0.1.0
+  tasks:
+    - name: Instalar las RSAT desde Windows Update
+      ansible.windows.win_capability:
+        name: "{{ rsat_herramientas }}"
+        state: present
+      become: true
+      become_method: runas
+      become_user: SYSTEM
+      register: rsat
+
+    - name: Reiniciar si la instalacion lo pide
+      ansible.windows.win_reboot:
+      when: rsat.reboot_required
+
+    - name: Modulos de PowerShell de las RSAT disponibles
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          $Ansible.Changed = $false
+          $faltan = @('ActiveDirectory', 'GroupPolicy', 'DnsServer', 'DhcpServer') |
+              Where-Object { -not (Get-Module -ListAvailable -Name $_) }
+          if ($faltan) { throw "Faltan modulos: $($faltan -join ', ')" }
+          'ActiveDirectory, GroupPolicy, DnsServer y DhcpServer disponibles'
+      register: modulos
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ modulos.output }}"
