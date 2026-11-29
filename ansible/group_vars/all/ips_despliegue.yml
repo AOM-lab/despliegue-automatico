@@ -1,0 +1,6 @@
+# Generado por hyperv/ips-despliegue.ps1. No se sube a Git.
+ips_despliegue:
+  ANS01: 172.26.160.14
+  DC01: 172.26.160.214
+  DC02: 172.26.163.250
+  FW01: 172.26.173.75

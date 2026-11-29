@@ -5,4 +5,4 @@ boxes/
 output-*/
 packer_cache/
 .vagrant/
-*.log
+*.logansible/group_vars/all/ips_despliegue.yml

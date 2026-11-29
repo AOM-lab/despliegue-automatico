@@ -87,3 +87,48 @@ documentacion. Cada entrada: sintoma, causa, como se comprobo y solucion.
 ### 16. Huellas SSH al recrear maquinas
 - **Causa:** cada FW01 nuevo genera claves SSH nuevas (la plantilla se limpia a proposito); OpenSSH bloquea el login con contrasena si la huella guardada no coincide.
 - **Solucion (solo laboratorio):** `host_key_checking = False` y `UserKnownHostsFile=/dev/null` en `ansible.cfg`.
+
+## Plantilla de Windows Server 2022 (Packer)
+
+### 17. Packer no puede crear el CD con el archivo de respuestas
+- **Sintoma:** el build se para al preparar `cd_files`.
+- **Causa:** en Generacion 2 no hay disquetera; el `autounattend.xml` va en un CD que Packer crea con una herramienta externa (oscdimg, xorriso o mkisofs). En Windows no venia ninguna.
+- **Solucion:** instalar las Deployment Tools del Windows ADK (`winget install --id Microsoft.WindowsADK -e --override "/quiet /norestart /features OptionId.DeploymentTools"`) y anadir la carpeta de `oscdimg.exe` al PATH del usuario.
+
+### 18. Sysprep se cortaba a medias
+- **Sintoma:** con sysprep como `shutdown_command`, la VM se quedaba encendida sin terminar; PowerShell Direct y la sesion mejorada dejaron de funcionar.
+- **Comprobacion:** `setupact.log` terminaba en "Launching task '\Microsoft\Windows\Plug and Play\Sysprep Generalize Drivers'"; `setuperr.log` y `diagerr.xml` vacios.
+- **Causa probable:** el proceso de sysprep moria al cerrarse la sesion de WinRM que lo lanzo. No se pudo confirmar.
+- **Solucion:** sysprep en un provisionador propio con `/quit` (no apaga) y un bucle que espera a que `ImageState` valga `IMAGE_STATE_GENERALIZE_RESEAL_TO_OOBE`; es el patron que usa la documentacion de Packer para Windows en Azure. Despues el script apaga la VM.
+
+### 19. "Failed to send shutdown command" despues de sysprep
+- **Causa:** tras el sysprep, WinRM ya no acepta ordenes nuevas.
+- **Solucion:** el script de sysprep apaga la VM el mismo y en Packer `disable_shutdown = true` (Packer solo espera al apagado, `shutdown_timeout = "15m"`).
+
+### 20. Se descomprimio un zip antiguo
+- **Sintoma:** los archivos no tenian los cambios nuevos.
+- **Causa:** la descarga no habia terminado y `Expand-Archive` uso el zip anterior con el mismo nombre.
+- **Solucion:** borrar las descargas antiguas y comprobar el SHA256 de cada archivo antes de usarlo.
+
+## Dominio aomtech.lab (DC01 y DC02)
+
+### 21. La promocion de DC02 fallaba: "helper DC couldn't be contacted"
+- **Sintoma:** `microsoft.ad.domain_controller` falla con "DCPromo exited with 53 ... the helper DC DC01.aomtech.lab couldn't be contacted".
+- **Comprobacion:** en `C:\Windows\debug\dcpromo.log`, DC02 localiza a DC01 y la autenticacion Kerberos devuelve 0, pero despues "Failed to ldap connect to server DC01.aomtech.lab with error 81" (LDAP_SERVER_DOWN). `nltest /dsgetdc:aomtech.lab` devolvia DC01 con la IP del Default Switch (172.26.160.214). DC01 estaba registrado en DNS con dos IP: 10.10.10.10 y 172.26.160.214. Desde DC02 respondian los puertos 445, 389 y 88 en las dos IP, asi que no quedo demostrado que la IP doble fuera la causa exacta.
+- **Descartado:** el firewall de DC01. Su tarjeta LAB estaba en perfil Public, pero las reglas de Active Directory estan activas en todos los perfiles (Any).
+- **Solucion:** los pasos de Microsoft para controladores con varias tarjetas, automatizados en `ad-dominio.yml`: la tarjeta de aprovisionamiento no registra su IP en DNS, el servidor DNS escucha solo en la IP del lab y se borran los registros A que no son de la red 10.10.x.x. Con ese cambio la promocion de DC02 funciono a la primera.
+- **Fuentes:** Microsoft Learn, "Steps to avoid registering unwanted NICs in DNS on a multihomed domain controller" y "Active Directory communication fails on multihomed domain controllers".
+
+### 22. Restos de la promocion fallida
+- **Sintoma:** tras el fallo, Vagrant y PowerShell Direct rechazaban al usuario `vagrant` ("authorization error", "La credencial no es valida"). El equipo aparecia con `Domain: AOMTECH` pero `PartOfDomain: False`.
+- **Comprobacion:** PowerShell Direct si entraba con `.\Administrator`. En DC01 habia quedado la cuenta de equipo `CN=DC02,CN=Computers,DC=aomtech,DC=lab`.
+- **Solucion:** no reparar la VM: borrar la cuenta de equipo (`Remove-ADComputer`), `vagrant destroy DC02 -f` y volver a crearla. Con plantilla y playbook, recrear tarda minutos.
+
+### 23. Fallos al registrar los registros del DC en DNS
+- **Sintoma:** `dcdiag /q` en DC01 muestra errores 0x168E (Netlogon 5774) a las 10:57:34: no se pudieron registrar los SRV y A del dominio (`_ldap._tcp.dc._msdcs`, `_kerberos._tcp`, `gc._msdcs`, etc.).
+- **Comprobacion:** tras la promocion, DC01 tenia 127.0.0.1 como DNS en las dos tarjetas, incluida la de aprovisionamiento. Se sospecho que el DNS habia dejado de escuchar en 127.0.0.1 al limitarlo a 10.10.10.10, pero no era asi: `Resolve-DnsName aomtech.lab -Server 127.0.0.1` respondia bien. La causa exacta de los errores queda sin confirmar.
+- **Solucion:** configurar el cliente DNS de los DC como recomienda Microsoft (primero el otro DC y despues el propio, con las IP del lab) y forzar el registro con `ipconfig /registerdns` y `nltest /dsregdns`. Despues, `_ldap._tcp.dc._msdcs.aomtech.lab` devuelve DC01 y DC02, y `DC02.aomtech.lab` resuelve solo a 10.10.10.11.
+
+### 24. repadmin /replsummary con "operational errors" 110
+- **Sintoma:** ejecutado desde `vagrant winrm`, `repadmin /replsummary` da 0 fallos de replicacion pero "110 - DC0x.aomtech.lab" para el otro controlador.
+- **Causa probable:** doble salto de credenciales. La sesion de WinRM se autentica con NTLM y no puede reenviar las credenciales a un segundo equipo, asi que repadmin no puede consultar al otro DC. Se comprueba ejecutando repadmin en cada DC sobre si mismo.

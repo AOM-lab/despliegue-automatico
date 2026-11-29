@@ -1,0 +1,187 @@
+# Dominio aomtech.lab: red de los DC, bosque en DC01, OU y DC02.
+# Orden: primero --limit DC01; cuando DC01 este listo, --limit DC02.
+# El ultimo bloque deja el DNS de cada DC solo en la red del lab.
+
+- name: Red del lab en los controladores de dominio
+  hosts: dominio
+  gather_facts: false
+  tasks:
+    - name: Tarjeta LAB (localizada por su MAC) con IP fija
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $nic = Get-NetAdapter | Where-Object MacAddress -eq '{{ mac_lab }}'
+          if (-not $nic) { throw "No hay ninguna tarjeta con la MAC {{ mac_lab }}" }
+          if ($nic.Name -ne 'LAB') {
+              Rename-NetAdapter -Name $nic.Name -NewName 'LAB'
+              $Ansible.Changed = $true
+          }
+          $ip = Get-NetIPAddress -InterfaceAlias 'LAB' -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+                Where-Object IPAddress -eq '{{ ip_lab }}'
+          if (-not $ip) {
+              Set-NetIPInterface -InterfaceAlias 'LAB' -AddressFamily IPv4 -Dhcp Disabled
+              Get-NetIPAddress -InterfaceAlias 'LAB' -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+                  Remove-NetIPAddress -Confirm:$false
+              New-NetIPAddress -InterfaceAlias 'LAB' -IPAddress '{{ ip_lab }}' -PrefixLength 24 -DefaultGateway '{{ gw_lab }}' | Out-Null
+              $Ansible.Changed = $true
+          }
+          # Metrica alta: mientras exista la tarjeta del Default Switch, internet sigue saliendo por ella
+          if ((Get-NetIPInterface -InterfaceAlias 'LAB' -AddressFamily IPv4).InterfaceMetric -ne 100) {
+              Set-NetIPInterface -InterfaceAlias 'LAB' -AddressFamily IPv4 -InterfaceMetric 100
+              $Ansible.Changed = $true
+          }
+
+    # La tarjeta de aprovisionamiento (Default Switch) no forma parte del lab:
+    # su IP no debe publicarse en el DNS del dominio (paso 1 de Microsoft para
+    # controladores con varias tarjetas)
+    - name: La tarjeta de aprovisionamiento no se registra en DNS
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          foreach ($nic in Get-NetAdapter | Where-Object Name -ne 'LAB') {
+              if ((Get-DnsClient -InterfaceIndex $nic.ifIndex).RegisterThisConnectionsAddress) {
+                  Set-DnsClient -InterfaceIndex $nic.ifIndex -RegisterThisConnectionsAddress $false
+                  $Ansible.Changed = $true
+              }
+          }
+
+- name: DC01 - bosque aomtech.lab y OU
+  hosts: DC01
+  gather_facts: false
+  tasks:
+    - name: Comprobar si ya es controlador de dominio
+      ansible.windows.win_powershell:
+        script: (Get-CimInstance Win32_ComputerSystem).DomainRole
+      register: rol
+      changed_when: false
+
+    - name: Rol AD DS con sus herramientas
+      ansible.windows.win_feature:
+        name: AD-Domain-Services
+        include_management_tools: true
+
+    # Al crear el bosque, el Administrator local pasa a ser el del dominio.
+    # Microsoft no deja crear el dominio si su contrasena esta en blanco;
+    # se pone ya la contrasena definitiva del administrador del dominio.
+    - name: Contrasena del Administrator (sera la del dominio)
+      ansible.windows.win_user:
+        name: Administrator
+        password: "{{ dominio_admin_password }}"
+        update_password: always
+      when: rol.output[0] | int < 4
+
+    - name: Crear el bosque {{ dominio_dns }}
+      microsoft.ad.domain:
+        dns_domain_name: "{{ dominio_dns }}"
+        domain_netbios_name: "{{ dominio_netbios }}"
+        safe_mode_password: "{{ dsrm_password }}"
+        install_dns: true
+        reboot: true
+
+    - name: Unidades organizativas
+      microsoft.ad.ou:
+        name: "{{ item.name }}"
+        path: "{{ item.path }}"
+        domain_username: "{{ dominio_netbios }}\\Administrator"
+        domain_password: "{{ dominio_admin_password }}"
+      loop: "{{ dominio_ous }}"
+      # Tras el reinicio, los servicios web de AD pueden tardar en responder
+      register: ou
+      retries: 10
+      delay: 30
+      until: ou is succeeded
+      loop_control:
+        label: "{{ item.name }} ({{ item.path }})"
+
+- name: DC02 - segundo controlador del dominio
+  hosts: DC02
+  gather_facts: false
+  vars:
+    dns_dc01: "{{ hostvars['DC01'].ip_lab }}"
+  tasks:
+    # Para encontrar el dominio, DC02 debe preguntar al DNS de DC01.
+    # Se pone en todas sus tarjetas mientras dure el despliegue: asi la
+    # respuesta del Default Switch nunca se adelanta a la de DC01.
+    - name: DNS de DC02 apuntando a DC01
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          if ((Get-CimInstance Win32_ComputerSystem).DomainRole -ge 4) { return }
+          foreach ($nic in Get-NetAdapter) {
+              $actual = (Get-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -AddressFamily IPv4).ServerAddresses
+              if (($actual -join ',') -ne '{{ dns_dc01 }}') {
+                  Set-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -ServerAddresses '{{ dns_dc01 }}'
+                  $Ansible.Changed = $true
+              }
+          }
+
+    - name: Rol AD DS con sus herramientas
+      ansible.windows.win_feature:
+        name: AD-Domain-Services
+        include_management_tools: true
+
+    # Un servidor fuera del dominio puede promocionarse directamente:
+    # se une al dominio y pasa a DC en el mismo paso
+    - name: Promocionar a controlador de {{ dominio_dns }}
+      microsoft.ad.domain_controller:
+        dns_domain_name: "{{ dominio_dns }}"
+        domain_admin_user: "Administrator@{{ dominio_dns }}"
+        domain_admin_password: "{{ dominio_admin_password }}"
+        safe_mode_password: "{{ dsrm_password }}"
+        state: domain_controller
+        install_dns: true
+        reboot: true
+
+# DC con varias tarjetas: el DNS solo escucha en la red del lab y se borran
+# los registros A de la red de aprovisionamiento (pasos 2 a 4 de Microsoft)
+- name: DNS de los controladores solo en la red del lab
+  hosts: dominio
+  gather_facts: false
+  vars:
+    # Recomendacion de Microsoft: primero el otro DC y despues el propio.
+    # Al promocionar, Windows deja 127.0.0.1 en todas las tarjetas (tambien
+    # en la de aprovisionamiento); se cambia por las IP del lab.
+    dns_dc: "{{ (groups['dominio'] | difference([inventory_hostname]) | map('extract', hostvars, 'ip_lab') | list) + [ip_lab] }}"
+  tasks:
+    - name: Cliente DNS de todas las tarjetas hacia los DC del lab
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $deseado = '{{ dns_dc | join(",") }}'
+          foreach ($nic in Get-NetAdapter) {
+              $actual = (Get-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -AddressFamily IPv4).ServerAddresses -join ','
+              if ($actual -ne $deseado) {
+                  Set-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -ServerAddresses $deseado.Split(',')
+                  $Ansible.Changed = $true
+              }
+          }
+      register: cliente_dns
+
+    - name: Escuchar solo en la IP del lab y limpiar registros ajenos
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $s = Get-DnsServerSetting -All
+          if (($s.ListeningIPAddress -join ',') -ne '{{ ip_lab }}') {
+              $s.ListeningIPAddress = @('{{ ip_lab }}')
+              Set-DnsServerSetting -InputObject $s
+              Restart-Service DNS
+              $Ansible.Changed = $true
+          }
+          # Registros A cuya IP no es de la red del lab (10.10.x.x)
+          foreach ($zona in '{{ dominio_dns }}', '_msdcs.{{ dominio_dns }}') {
+              Get-DnsServerResourceRecord -ZoneName $zona -RRType A |
+                  Where-Object { -not $_.RecordData.IPv4Address.IPAddressToString.StartsWith('10.10.') } |
+                  ForEach-Object {
+                      Remove-DnsServerResourceRecord -ZoneName $zona -InputObject $_ -Force
+                      $Ansible.Changed = $true
+                  }
+          }
+
+    # Netlogon vuelve a publicar sus registros (SRV, A) en el DNS ya corregido
+    - name: Volver a registrar el DC en DNS
+      ansible.windows.win_powershell:
+        script: |
+          ipconfig /registerdns | Out-Null
+          nltest /dsregdns
+      when: cliente_dns is changed

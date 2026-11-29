@@ -1,0 +1,21 @@
+# Datos del dominio (documentacion, apartado Active Directory)
+dominio_dns: aomtech.lab
+dominio_netbios: AOMTECH
+dominio_dn: DC=aomtech,DC=lab
+
+# Arbol de OU: AOMTECH > Usuarios, Equipos, Servidores, Grupos, Admins
+dominio_ous:
+  - { name: AOMTECH,        path: "DC=aomtech,DC=lab" }
+  - { name: Usuarios,       path: "OU=AOMTECH,DC=aomtech,DC=lab" }
+  - { name: Equipos,        path: "OU=AOMTECH,DC=aomtech,DC=lab" }
+  - { name: Servidores,     path: "OU=AOMTECH,DC=aomtech,DC=lab" }
+  - { name: Grupos,         path: "OU=AOMTECH,DC=aomtech,DC=lab" }
+  - { name: Admins,         path: "OU=AOMTECH,DC=aomtech,DC=lab" }
+  - { name: Direccion,      path: "OU=Usuarios,OU=AOMTECH,DC=aomtech,DC=lab" }
+  - { name: Desarrollo,     path: "OU=Usuarios,OU=AOMTECH,DC=aomtech,DC=lab" }
+  - { name: Operaciones,    path: "OU=Usuarios,OU=AOMTECH,DC=aomtech,DC=lab" }
+  - { name: Comercial,      path: "OU=Usuarios,OU=AOMTECH,DC=aomtech,DC=lab" }
+  - { name: Administracion, path: "OU=Usuarios,OU=AOMTECH,DC=aomtech,DC=lab" }
+  - { name: IT,             path: "OU=Usuarios,OU=AOMTECH,DC=aomtech,DC=lab" }
+  - { name: Puestos,        path: "OU=Equipos,OU=AOMTECH,DC=aomtech,DC=lab" }
+  - { name: Administracion, path: "OU=Equipos,OU=AOMTECH,DC=aomtech,DC=lab" }
