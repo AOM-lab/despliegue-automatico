@@ -1,0 +1,5 @@
+# Dominio del lab (documentacion, apartado Active Directory). Comun a todas las
+# maquinas: los Windows se unen a el y los Ubuntu lo usan para el DNS.
+dominio_dns: aomtech.lab
+dominio_netbios: AOMTECH
+dominio_dn: DC=aomtech,DC=lab

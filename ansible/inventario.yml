@@ -21,7 +21,9 @@ all:
           mac_lab: "00:15:5d:0a:1e:14"
           gw_lab: 10.10.30.1
       vars:
-        ansible_host: "{{ ips_despliegue[inventory_hostname] }}"
+        # Por el Default Switch durante el despliegue; cerrado el despliegue
+        # (sin esa tarjeta), por la IP del lab
+        ansible_host: "{{ ips_despliegue[inventory_hostname] | default(ip_lab) }}"
         ansible_user: vagrant
         ansible_password: "{{ linux_plantilla_password }}"
         ansible_become: true
@@ -54,9 +56,10 @@ all:
               gw_lab: 10.10.20.1
               ou_equipo: "OU=Puestos,OU=Equipos,OU=AOMTECH,DC=aomtech,DC=lab"
       vars:
-        # Durante el despliegue se entra por el Default Switch.
-        # Las IP las genera hyperv/ips-despliegue.ps1
-        ansible_host: "{{ ips_despliegue[inventory_hostname] }}"
+        # Durante el despliegue se entra por el Default Switch (IP que genera
+        # hyperv/ips-despliegue.ps1). Cerrado el despliegue, por la red del lab:
+        # su IP fija o, si va por DHCP, su nombre en el DNS del dominio
+        ansible_host: "{{ ips_despliegue[inventory_hostname] | default(ip_lab | default((inventory_hostname | lower) ~ '.' ~ dominio_dns)) }}"
         ansible_connection: winrm
         ansible_winrm_transport: ntlm
         ansible_winrm_scheme: http

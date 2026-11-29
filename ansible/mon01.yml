@@ -4,6 +4,8 @@
 - name: MON01 - sistema
   hosts: MON01
   gather_facts: false
+  vars:
+    dns_dc: "{{ groups['dominio'] | map('extract', hostvars, 'ip_lab') | list }}"
   tasks:
     # Disco: la plantilla de Ubuntu deja la mitad del disco sin usar (LVM) y
     # Hyper-V le anade un segundo disco de 40 GB (hyperv/agregar-disco.ps1).
@@ -43,6 +45,14 @@
                 routes:
                   - to: {{ red_lab }}
                     via: {{ gw_lab }}
+                  # Salida por defecto por FW01. Metrica 200: mientras exista la
+                  # tarjeta de aprovisionamiento, manda la suya
+                  - to: default
+                    via: {{ gw_lab }}
+                    metric: 200
+                nameservers:
+                  addresses: {{ dns_dc }}
+                  search: [{{ dominio_dns }}]
       notify: Aplicar netplan
 
     # Hora por NTP desde FW01, como el resto del lab

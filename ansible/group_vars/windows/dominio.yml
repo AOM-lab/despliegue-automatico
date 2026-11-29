@@ -1,7 +1,4 @@
-# Datos del dominio (documentacion, apartado Active Directory)
-dominio_dns: aomtech.lab
-dominio_netbios: AOMTECH
-dominio_dn: DC=aomtech,DC=lab
+# Unidades organizativas del dominio (nombre y datos en group_vars/all/dominio.yml)
 
 # Arbol de OU: AOMTECH > Usuarios, Equipos, Servidores, Grupos, Admins
 dominio_ous:

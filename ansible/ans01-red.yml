@@ -1,23 +1,53 @@
-- name: Red de ANS01 en LAB-Gestion
+# ANS01: tarjeta del lab (eth1) con IP fija, ruta a las demas redes por FW01,
+# DNS de los DC para aomtech.lab y hora desde FW01.
+# ANS01 conserva su tarjeta del Default Switch: es la entrada desde el equipo
+# anfitrion (vagrant ssh y copia de la carpeta de Ansible). No enruta trafico,
+# asi que no es un camino alternativo a FW01.
+
+- name: Red de ANS01
   hosts: ANS01
   become: true
-
+  gather_facts: false
+  vars:
+    dns_dc: "{{ groups['dominio'] | map('extract', hostvars, 'ip_lab') | list }}"
   tasks:
-    - name: Configurar eth1 con 10.10.30.30/24
+    - name: Tarjeta del lab
       ansible.builtin.copy:
         dest: /etc/netplan/60-lab-gestion.yaml
-        owner: root
-        group: root
         mode: "0600"
         content: |
           network:
             version: 2
             ethernets:
               eth1:
-                addresses:
-                  - 10.10.30.30/24
+                addresses: [10.10.30.30/24]
+                routes:
+                  - to: {{ red_lab }}
+                    via: 10.10.30.1
+                # Solo los nombres de aomtech.lab van a los DC; el resto, por eth0
+                nameservers:
+                  addresses: {{ dns_dc }}
+                  search: [{{ dominio_dns }}]
       notify: Aplicar netplan
+
+    - name: Carpeta de configuracion de timesyncd
+      ansible.builtin.file:
+        path: /etc/systemd/timesyncd.conf.d
+        state: directory
+        mode: "0755"
+
+    - name: Hora desde FW01
+      ansible.builtin.copy:
+        dest: /etc/systemd/timesyncd.conf.d/lab.conf
+        content: |
+          [Time]
+          NTP=10.10.30.1
+      notify: Reiniciar timesyncd
 
   handlers:
     - name: Aplicar netplan
       ansible.builtin.command: netplan apply
+    - name: Reiniciar timesyncd
+      ansible.builtin.service:
+        name: systemd-timesyncd
+        state: restarted

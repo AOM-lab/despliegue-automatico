@@ -2,7 +2,7 @@
 # alta, ruta a las demas redes por FW01, y la tarjeta de aprovisionamiento
 # (Default Switch) fuera del DNS. Lo usan ad-dominio.yml y equipos.yml.
 # Variables del equipo: mac_lab, gw_lab e ip_lab (sin ip_lab, la IP va por DHCP).
-# Comun: red_lab.
+# Comun: red_lab y red_gestion.
 
 - name: Tarjeta LAB (localizada por su MAC) con su IP
   ansible.windows.win_powershell:
@@ -62,4 +62,19 @@
               Set-DnsClient -InterfaceIndex $nic.ifIndex -RegisterThisConnectionsAddress $false
               $Ansible.Changed = $true
           }
+      }
+
+# Administracion remota solo desde la red de Gestion (ADM01 y ANS01), en
+# cualquier perfil de red: asi no depende de que Windows detecte la red como
+# de dominio (en DC01 la tarjeta LAB aparece como Public)
+- name: WinRM permitido desde la red de Gestion
+  ansible.windows.win_powershell:
+    script: |
+      $Ansible.Changed = $false
+      $regla = Get-NetFirewallRule -Name 'LAB-WinRM-Gestion' -ErrorAction SilentlyContinue
+      if (-not $regla) {
+          New-NetFirewallRule -Name 'LAB-WinRM-Gestion' -DisplayName 'LAB: WinRM desde Gestion' `
+              -Direction Inbound -Protocol TCP -LocalPort 5985,5986 `
+              -RemoteAddress '{{ red_gestion }}' -Profile Any -Action Allow | Out-Null
+          $Ansible.Changed = $true
       }

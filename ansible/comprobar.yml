@@ -1,0 +1,52 @@
+# Comprobacion del lab: Ansible llega a cada maquina y cada una ve lo basico.
+# Sirve antes y despues de cerrar el despliegue (sin tarjetas del Default Switch).
+
+- name: Windows
+  hosts: windows
+  gather_facts: false
+  tasks:
+    - name: Conexion por WinRM
+      ansible.windows.win_ping:
+
+    - name: Dominio, DNS e internet por FW01
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          $Ansible.Changed = $false
+          $cs = Get-CimInstance Win32_ComputerSystem
+          [pscustomobject]@{
+              Dominio  = $cs.Domain
+              DNS      = [bool](Resolve-DnsName {{ dominio_dns }} -DnsOnly -ErrorAction SilentlyContinue)
+              Internet = (Test-NetConnection www.microsoft.com -Port 443 -WarningAction SilentlyContinue).TcpTestSucceeded
+          }
+      register: estado
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ estado.output[0] }}"
+
+- name: Linux
+  hosts: linux
+  gather_facts: false
+  tasks:
+    - name: Conexion por SSH
+      ansible.builtin.ping:
+
+    - name: DNS del dominio e internet por FW01
+      ansible.builtin.shell: |
+        getent hosts dc01.{{ dominio_dns }} >/dev/null && echo "DNS dominio: OK" || echo "DNS dominio: FALLA"
+        curl -s -o /dev/null -m 10 -w "Internet: %{http_code}\n" https://packages.wazuh.com/
+      register: estado
+      changed_when: false
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ estado.stdout_lines }}"
+
+- name: FW01
+  hosts: firewall
+  gather_facts: false
+  tasks:
+    - name: Conexion por SSH (red de Gestion)
+      ansible.builtin.command: opnsense-version
+      changed_when: false
