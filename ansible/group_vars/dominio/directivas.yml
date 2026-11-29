@@ -1,0 +1,53 @@
+# Directivas del dominio (documentacion, apartado 6, tabla de GPO).
+
+# Contrasenas y bloqueo: directiva de contrasenas de grano fino (PSO) para
+# todos los usuarios del dominio. Valores del lab, se pueden ajustar.
+pso:
+  nombre: "LAB - Contrasenas y bloqueo"
+  precedencia: 10
+  aplicar_a: "Domain Users"
+  longitud_minima: 12
+  historial: 24
+  caducidad_dias: 90
+  intentos_bloqueo: 5
+  bloqueo_minutos: 15
+  ventana_minutos: 15
+
+# Auditoria avanzada: subcategoria -> que se registra.
+# (inicios de sesion, bloqueos y cambios en cuentas y grupos, para Wazuh)
+auditoria:
+  - { sub: "Credential Validation",             valor: "Success and Failure" }
+  - { sub: "Kerberos Authentication Service",   valor: "Success and Failure" }
+  - { sub: "Kerberos Service Ticket Operations", valor: "Success and Failure" }
+  - { sub: "Logon",                             valor: "Success and Failure" }
+  - { sub: "Logoff",                            valor: "Success" }
+  - { sub: "Account Lockout",                   valor: "Failure" }
+  - { sub: "Special Logon",                     valor: "Success" }
+  - { sub: "User Account Management",           valor: "Success and Failure" }
+  - { sub: "Security Group Management",         valor: "Success" }
+  - { sub: "Computer Account Management",       valor: "Success" }
+  - { sub: "Process Creation",                  valor: "Success" }
+
+# Directivas de registro (Set-GPRegistryValue): GPO -> valores
+gpo_registro:
+  - nombre: "LAB - Actualizaciones"
+    valores:
+      # Descarga e instalacion automaticas, todos los dias a las 03:00
+      - { clave: 'HKLM\Software\Policies\Microsoft\Windows\WindowsUpdate\AU', valor: NoAutoUpdate,        tipo: DWord, dato: 0 }
+      - { clave: 'HKLM\Software\Policies\Microsoft\Windows\WindowsUpdate\AU', valor: AUOptions,           tipo: DWord, dato: 4 }
+      - { clave: 'HKLM\Software\Policies\Microsoft\Windows\WindowsUpdate\AU', valor: ScheduledInstallDay, tipo: DWord, dato: 0 }
+      - { clave: 'HKLM\Software\Policies\Microsoft\Windows\WindowsUpdate\AU', valor: ScheduledInstallTime, tipo: DWord, dato: 3 }
+  - nombre: "LAB - Firewall de Windows"
+    valores:
+      - { clave: 'HKLM\Software\Policies\Microsoft\WindowsFirewall\DomainProfile',   valor: EnableFirewall, tipo: DWord, dato: 1 }
+      - { clave: 'HKLM\Software\Policies\Microsoft\WindowsFirewall\PrivateProfile',  valor: EnableFirewall, tipo: DWord, dato: 1 }
+      - { clave: 'HKLM\Software\Policies\Microsoft\WindowsFirewall\PublicProfile',   valor: EnableFirewall, tipo: DWord, dato: 1 }
+  - nombre: "LAB - Escritorio remoto"
+    valores:
+      # Escritorio remoto activado, con autenticacion a nivel de red. Solo pueden
+      # entrar los Administradores (las cuentas adm.* estan en Domain Admins) y
+      # el firewall solo lo deja pasar desde ADM01
+      - { clave: 'HKLM\Software\Policies\Microsoft\Windows NT\Terminal Services', valor: fDenyTSConnections, tipo: DWord, dato: 0 }
+      - { clave: 'HKLM\Software\Policies\Microsoft\Windows NT\Terminal Services', valor: UserAuthentication, tipo: DWord, dato: 1 }
+      - { clave: 'HKLM\Software\Policies\Microsoft\WindowsFirewall\FirewallRules', valor: LAB-RDP-ADM01, tipo: String,
+          dato: 'v2.10|Action=Allow|Active=TRUE|Dir=In|Protocol=6|LPort=3389|RA4=10.10.30.10|Name=LAB: Escritorio remoto desde ADM01|' }

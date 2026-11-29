@@ -1,0 +1,123 @@
+# Directivas del dominio: contrasenas y bloqueo (PSO), auditoria avanzada y
+# GPO de actualizaciones, firewall y escritorio remoto, enlazadas al dominio.
+#
+# Se ejecuta en DC01 como administrador del dominio (become): crear GPO y PSO
+# requiere permisos de Domain Admins.
+
+- name: Directivas de aomtech.lab
+  hosts: DC01
+  gather_facts: false
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop
+  vars:
+    ansible_become: true
+    ansible_become_method: runas
+    ansible_become_user: "Administrator@{{ dominio_dns }}"
+    ansible_become_password: "{{ dominio_admin_password }}"
+  tasks:
+    - name: Contrasenas y bloqueo (PSO para Domain Users)
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $p = @{
+              MinPasswordLength        = {{ pso.longitud_minima }}
+              PasswordHistoryCount     = {{ pso.historial }}
+              MaxPasswordAge           = New-TimeSpan -Days {{ pso.caducidad_dias }}
+              MinPasswordAge           = New-TimeSpan -Days 1
+              LockoutThreshold         = {{ pso.intentos_bloqueo }}
+              LockoutDuration          = New-TimeSpan -Minutes {{ pso.bloqueo_minutos }}
+              LockoutObservationWindow = New-TimeSpan -Minutes {{ pso.ventana_minutos }}
+              ComplexityEnabled        = $true
+              ReversibleEncryptionEnabled = $false
+          }
+          $actual = Get-ADFineGrainedPasswordPolicy -Filter "Name -eq '{{ pso.nombre }}'"
+          if (-not $actual) {
+              New-ADFineGrainedPasswordPolicy -Name '{{ pso.nombre }}' -Precedence {{ pso.precedencia }} @p
+              $Ansible.Changed = $true
+          }
+          else {
+              $distinto = $p.Keys | Where-Object { "$($actual.$_)" -ne "$($p[$_])" }
+              if ($distinto) {
+                  Set-ADFineGrainedPasswordPolicy -Identity $actual @p
+                  $Ansible.Changed = $true
+              }
+          }
+          $sujetos = (Get-ADFineGrainedPasswordPolicySubject -Identity '{{ pso.nombre }}').Name
+          if ($sujetos -notcontains '{{ pso.aplicar_a }}') {
+              Add-ADFineGrainedPasswordPolicySubject -Identity '{{ pso.nombre }}' -Subjects '{{ pso.aplicar_a }}'
+              $Ansible.Changed = $true
+          }
+
+    # Mismo metodo que el modulo DefenderForIdentity de Microsoft: audit.csv en
+    # SYSVOL, extension de auditoria en gPCMachineExtensionNames y version
+    # nueva de la GPO (en AD y en GPT.INI) para que los equipos la apliquen
+    - name: Auditoria avanzada (GPO "LAB - Auditoria")
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $nombre = 'LAB - Auditoria'
+          $gpo = Get-GPO -Name $nombre -ErrorAction SilentlyContinue
+          if (-not $gpo) { $gpo = New-GPO -Name $nombre -Comment 'Auditoria avanzada del lab (Ansible)'; $Ansible.Changed = $true }
+
+          # GUID de cada subcategoria, tal como los da el propio Windows
+          $guids = @{}
+          auditpol /list /subcategory:* /r | ConvertFrom-Csv | ForEach-Object { $guids[$_.'Category/Subcategory'.Trim()] = $_.GUID }
+          $valores = @{ 'Success' = 1; 'Failure' = 2; 'Success and Failure' = 3 }
+          $lineas = @('Machine Name,Policy Target,Subcategory,Subcategory GUID,Inclusion Setting,Exclusion Setting,Setting Value')
+          {% for a in auditoria %}
+          if (-not $guids.ContainsKey('{{ a.sub }}')) { throw "Subcategoria desconocida: {{ a.sub }}" }
+          $lineas += ',System,Audit {{ a.sub }},{0},{{ a.valor }},,{1}' -f $guids['{{ a.sub }}'], $valores['{{ a.valor }}']
+          {% endfor %}
+          $deseado = ($lineas -join "`r`n") + "`r`n"
+
+          $carpeta = "$env:SystemRoot\SYSVOL\domain\Policies\{$($gpo.Id)}"
+          $dirAudit = "$carpeta\Machine\Microsoft\Windows NT\Audit"
+          $csv = "$dirAudit\audit.csv"
+          $actual = if (Test-Path $csv) { [IO.File]::ReadAllText($csv) } else { '' }
+          $dn = "CN={$($gpo.Id)},CN=Policies,CN=System,{{ dominio_dn }}"
+          $ext = '[{F3CCC681-B74C-4060-9F26-CD84525DCA2A}{0F3F3735-573D-9804-99E4-AB2A69BA5FD4}]'
+          $obj = Get-ADObject $dn -Properties gPCMachineExtensionNames, versionNumber
+          if ($actual -ne $deseado -or $obj.gPCMachineExtensionNames -ne $ext) {
+              New-Item -ItemType Directory -Force $dirAudit | Out-Null
+              [IO.File]::WriteAllText($csv, $deseado, [Text.Encoding]::ASCII)
+              $version = [int]$obj.versionNumber + 1
+              Set-ADObject $dn -Replace @{ gPCMachineExtensionNames = $ext; versionNumber = $version }
+              $ini = "$carpeta\GPT.INI"
+              $txt = if (Test-Path $ini) { [IO.File]::ReadAllText($ini) } else { "[General]`r`nVersion=0`r`n" }
+              if ($txt -match 'Version=\d+') { $txt = $txt -replace 'Version=\d+', "Version=$version" } else { $txt += "Version=$version`r`n" }
+              [IO.File]::WriteAllText($ini, $txt, [Text.Encoding]::ASCII)
+              $Ansible.Changed = $true
+          }
+
+    - name: GPO de registro (actualizaciones, firewall, escritorio remoto)
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $gpo = Get-GPO -Name '{{ item.nombre }}' -ErrorAction SilentlyContinue
+          if (-not $gpo) { $gpo = New-GPO -Name '{{ item.nombre }}' -Comment 'Directiva del lab (Ansible)'; $Ansible.Changed = $true }
+          {% for v in item.valores %}
+          $actual = Get-GPRegistryValue -Name '{{ item.nombre }}' -Key '{{ v.clave }}' -ValueName '{{ v.valor }}' -ErrorAction SilentlyContinue
+          if (-not $actual -or "$($actual.Value)" -ne '{{ v.dato }}' -or "$($actual.Type)" -ne '{{ v.tipo }}') {
+              Set-GPRegistryValue -Name '{{ item.nombre }}' -Key '{{ v.clave }}' -ValueName '{{ v.valor }}' -Type {{ v.tipo }} -Value {% if v.tipo == 'DWord' %}{{ v.dato }}{% else %}'{{ v.dato }}'{% endif %} | Out-Null
+              $Ansible.Changed = $true
+          }
+          {% endfor %}
+      loop: "{{ gpo_registro }}"
+      loop_control:
+        label: "{{ item.nombre }}"
+
+    - name: Enlazar las GPO al dominio
+      microsoft.ad.gpo:
+        name: "{{ item }}"
+        target: "{{ dominio_dn }}"
+        state: present
+      loop: "{{ ['LAB - Auditoria'] + (gpo_registro | map(attribute='nombre') | list) }}"
+
+- name: Aplicar las directivas en los equipos Windows
+  hosts: windows
+  gather_facts: false
+  tasks:
+    - name: gpupdate
+      ansible.windows.win_command: gpupdate /force
+      changed_when: false

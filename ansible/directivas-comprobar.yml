@@ -1,0 +1,49 @@
+# Comprobacion de las directivas: que cada equipo aplica las GPO del lab, la
+# auditoria esta activa, el firewall deja RDP solo desde ADM01, y la directiva
+# de contrasenas efectiva de un usuario.
+
+- name: GPO aplicadas en cada equipo Windows
+  hosts: windows
+  gather_facts: false
+  tasks:
+    - name: Estado de las directivas
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          $Ansible.Changed = $false
+          gpresult /scope computer /x "$env:TEMP\rsop.xml" /f | Out-Null
+          $rsop = [xml](Get-Content "$env:TEMP\rsop.xml" -Raw)
+          $gpos = $rsop.Rsop.ComputerResults.GPO | Where-Object { $_.Name -like 'LAB - *' -and $_.IsValid -eq 'true' } | ForEach-Object Name
+          $logon = (auditpol /get /subcategory:Logon /r | ConvertFrom-Csv).'Inclusion Setting'
+          $rdp = Get-NetFirewallRule -PolicyStore ActiveStore -ErrorAction SilentlyContinue |
+                 Where-Object DisplayName -eq 'LAB: Escritorio remoto desde ADM01' |
+                 Get-NetFirewallAddressFilter | ForEach-Object RemoteAddress
+          $wu = (Get-ItemProperty 'HKLM:\Software\Policies\Microsoft\Windows\WindowsUpdate\AU' -ErrorAction SilentlyContinue).ScheduledInstallTime
+          [pscustomobject]@{
+              GPO_aplicadas   = @($gpos | Sort-Object)
+              Auditoria_Logon = $logon
+              RDP_desde       = $rdp
+              WU_hora         = $wu
+          }
+      register: estado
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ estado.output[0] }}"
+
+- name: Directiva de contrasenas efectiva
+  hosts: DC01
+  gather_facts: false
+  tasks:
+    - name: PSO de un usuario
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          $Ansible.Changed = $false
+          Get-ADUserResultantPasswordPolicy alex.orcajada |
+            Select-Object Name, MinPasswordLength, @{n='CaducidadDias';e={$_.MaxPasswordAge.Days}}, LockoutThreshold, @{n='BloqueoMin';e={$_.LockoutDuration.TotalMinutes}}
+      register: pso_efectiva
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ pso_efectiva.output[0] }}"

@@ -90,11 +90,17 @@ Playbook 'ad-dominio.yml'
 Paso 'DHCP'
 Playbook 'dhcp.yml'
 
+Paso 'Usuarios y grupos'
+Playbook 'usuarios.yml'
+
 Paso 'MON01, ADM01 y PC01'
 Invoke-Vagrant up MON01 ADM01 PC01
 Actualizar-Ansible
 Playbook 'mon01.yml'
 Playbook 'equipos.yml'
+
+Paso 'Directivas (contrasenas, auditoria y GPO)'
+Playbook 'directivas.yml'
 Playbook 'comprobar.yml'
 
 if (-not $SinCerrar) {
