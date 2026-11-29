@@ -146,3 +146,19 @@ documentacion. Cada entrada: sintoma, causa, como se comprobo y solucion.
 - **Sintoma:** con el origen ya bien, DC01 seguia a -12 s de internet varios minutos despues.
 - **Causa:** comportamiento documentado de W32Time. Si el desfase es menor que `MaxAllowedPhaseOffset` (300 s en equipos del dominio), ajusta el reloj gradualmente en vez de saltar; solo salta si lo supera. 18 s se corrigen de forma gradual.
 - **Solucion:** ninguna, esperar. Fuente: Microsoft Learn, "Windows Time Service Tools and Settings".
+
+## DHCP
+
+### 27. La conmutacion por error del DHCP no se creaba, pero Ansible decia "changed"
+- **Sintoma:** `dhcp.yml` termina sin errores, pero `Get-DhcpServerv4Failover` no devuelve nada y DC02 no tiene el ambito.
+- **Comprobacion:** lanzado a mano en DC01, `Add-DhcpServerv4Failover ... -SharedSecret` pide confirmacion: "The shared secret is not encrypted across process boundaries... Do you want to perform this action?". En Ansible nadie puede contestar y el comando falla. Al confirmar a mano se crea en estado Normal.
+- **Solucion:** `-Force` en `Add-DhcpServerv4Failover` (segun Microsoft, quita la confirmacion que provoca `-SharedSecret`). `Add-DhcpServerv4FailoverScope` no tiene `-Force`: lleva `-Confirm:$false`.
+
+### 28. win_powershell no marcaba como fallida una tarea con errores
+- **Causa:** por defecto, `ansible.windows.win_powershell` solo falla con errores que interrumpen el script; los demas errores se guardan en la salida y la tarea sigue (por eso el punto 27 aparecio como "changed").
+- **Solucion:** `module_defaults` con `error_action: stop` en todos los playbooks de Windows: cualquier error para la tarea.
+
+### 29. El ambito DHCP se habia creado sin opciones
+- **Sintoma:** al activar `error_action: stop` (punto 28), `dhcp.yml` falla en `Set-DhcpServerv4OptionValue`: "Cannot convert value \"\\1\" to type System.Net.IPAddress".
+- **Causa:** la lista de servidores DNS se construia con `regex_replace` y en Ansible llegaba como `'\1','\1'`. En la primera ejecucion el error paso sin aviso y el ambito quedo sin puerta de enlace, DNS ni dominio. PC01 funcionaba porque Ansible le pone la ruta y el DNS directamente.
+- **Solucion:** pasar las listas como texto y separarlas en PowerShell (`'a,b'.Split(',')`), sin `regex_replace`.

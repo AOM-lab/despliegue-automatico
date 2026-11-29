@@ -5,6 +5,11 @@
 - name: Equipos unidos al dominio
   hosts: equipos
   gather_facts: false
+  # Cualquier error de PowerShell para la tarea (por defecto, win_powershell
+  # solo falla con errores que interrumpen el script)
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop
   vars:
     dns_dc: "{{ groups['dominio'] | map('extract', hostvars, 'ip_lab') | list }}"
   tasks:

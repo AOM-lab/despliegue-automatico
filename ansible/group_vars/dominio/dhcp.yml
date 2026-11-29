@@ -1,0 +1,10 @@
+# DHCP de los puestos: DC01 y DC02 en conmutacion por error (carga repartida),
+# compartiendo las concesiones. Documentacion, apartado 5.2 (Trabajadores).
+dhcp_ambitos:
+  - nombre: Trabajadores
+    red: 10.10.20.0
+    mascara: 255.255.255.0
+    inicio: 10.10.20.100
+    fin: 10.10.20.200
+    gateway: 10.10.20.1
+dhcp_failover_nombre: DC01-DC02

@@ -42,6 +42,13 @@ fw_reglas:
   - { interfaz: opt2, proto: TCP,     origen: opt2, destino: 10.10.10.40, puerto: "443", desc: "Trabajadores a APP01: plataforma (fase 2)" }
   - { interfaz: opt2, proto: TCP,     origen: opt2, destino: redes_lab, destino_no: true, puerto: web, desc: "Trabajadores a internet" }
 
+  # --- DHCP de los puestos (DC01 y DC02, con FW01 como relay) ---
+  # El relay recibe las difusiones de los puestos por su cuenta (no pasan por
+  # estas reglas). Hacen falta: las respuestas de los DC al relay y las
+  # renovaciones, que los puestos envian directamente al DC que les dio la IP.
+  - { interfaz: opt1, proto: UDP, origen: dcs,  destino: "(self)", puerto: "67", desc: "Respuestas DHCP de los DC al relay de FW01" }
+  - { interfaz: opt2, proto: UDP, origen: opt2, destino: dcs,      puerto: "67", desc: "Trabajadores renuevan la IP con los DC" }
+
   # --- SERVIDORES: los DC usan a FW01 como DNS de reenvio y fuente de hora ---
   - { interfaz: opt1, proto: TCP/UDP, origen: dcs,         destino: "(self)", puerto: "53",  desc: "DC01 y DC02 reenvian DNS a FW01" }
   - { interfaz: opt1, proto: UDP,     origen: 10.10.10.10, destino: "(self)", puerto: "123", desc: "DC01 (emulador PDC) toma la hora de FW01" }
@@ -51,3 +58,7 @@ fw_reglas:
   - { interfaz: opt2, proto: TCP, origen: opt2, destino: 10.10.30.20, puerto: wazuh, desc: "TRABAJADORES a MON01 (Wazuh)" }
   - { interfaz: opt4, proto: TCP, origen: opt4, destino: 10.10.30.20, puerto: wazuh, desc: "COPIAS a MON01 (Wazuh)" }
   - { interfaz: opt5, proto: TCP, origen: opt5, destino: 10.10.30.20, puerto: wazuh, desc: "DMZ a MON01 (Wazuh)" }
+
+# Relay DHCP: FW01 reenvia a los DC las peticiones de DHCP de estas redes
+fw_dhcrelay:
+  - { interfaz: opt2, nombre: "DC01 y DC02", servidores: [10.10.10.10, 10.10.10.11] }

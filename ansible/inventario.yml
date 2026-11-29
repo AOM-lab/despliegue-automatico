@@ -34,6 +34,11 @@ all:
               mac_lab: 00-15-5D-0A-1E-0A
               gw_lab: 10.10.30.1
               ou_equipo: "OU=Administracion,OU=Equipos,OU=AOMTECH,DC=aomtech,DC=lab"
+            PC01:
+              # Sin ip_lab: IP por DHCP (DC01 y DC02, a traves del relay de FW01)
+              mac_lab: 00-15-5D-0A-14-01
+              gw_lab: 10.10.20.1
+              ou_equipo: "OU=Puestos,OU=Equipos,OU=AOMTECH,DC=aomtech,DC=lab"
       vars:
         # Durante el despliegue se entra por el Default Switch.
         # Las IP las genera hyperv/ips-despliegue.ps1

@@ -5,6 +5,11 @@
 - name: Red del lab en los controladores de dominio
   hosts: dominio
   gather_facts: false
+  # Cualquier error de PowerShell para la tarea (por defecto, win_powershell
+  # solo falla con errores que interrumpen el script)
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop
   tasks:
     - name: Red del lab
       ansible.builtin.import_tasks: tareas/red-lab-windows.yml
@@ -12,6 +17,11 @@
 - name: DC01 - bosque aomtech.lab y OU
   hosts: DC01
   gather_facts: false
+  # Cualquier error de PowerShell para la tarea (por defecto, win_powershell
+  # solo falla con errores que interrumpen el script)
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop
   tasks:
     - name: Comprobar si ya es controlador de dominio
       ansible.windows.win_powershell:
@@ -60,6 +70,11 @@
 - name: DC02 - segundo controlador del dominio
   hosts: DC02
   gather_facts: false
+  # Cualquier error de PowerShell para la tarea (por defecto, win_powershell
+  # solo falla con errores que interrumpen el script)
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop
   vars:
     dns_dc01: "{{ hostvars['DC01'].ip_lab }}"
   tasks:
@@ -101,6 +116,11 @@
 - name: DNS de los controladores solo en la red del lab
   hosts: dominio
   gather_facts: false
+  # Cualquier error de PowerShell para la tarea (por defecto, win_powershell
+  # solo falla con errores que interrumpen el script)
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop
   vars:
     # Recomendacion de Microsoft: primero el otro DC y despues el propio.
     # Al promocionar, Windows deja 127.0.0.1 en todas las tarjetas (tambien
@@ -153,6 +173,11 @@
 - name: Hora del dominio y DNS externo
   hosts: dominio
   gather_facts: false
+  # Cualquier error de PowerShell para la tarea (por defecto, win_powershell
+  # solo falla con errores que interrumpen el script)
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop
   tasks:
     # Lo que no es del dominio se pregunta a FW01 (Unbound)
     - name: Reenviador DNS hacia FW01

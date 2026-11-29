@@ -1,9 +1,10 @@
 # Red del lab en un Windows: tarjeta LAB (por su MAC) con IP fija, metrica
 # alta, ruta a las demas redes por FW01, y la tarjeta de aprovisionamiento
 # (Default Switch) fuera del DNS. Lo usan ad-dominio.yml y equipos.yml.
-# Variables del equipo: mac_lab, ip_lab, gw_lab (y red_lab, comun).
+# Variables del equipo: mac_lab, gw_lab e ip_lab (sin ip_lab, la IP va por DHCP).
+# Comun: red_lab.
 
-- name: Tarjeta LAB (localizada por su MAC) con IP fija
+- name: Tarjeta LAB (localizada por su MAC) con su IP
   ansible.windows.win_powershell:
     script: |
       $Ansible.Changed = $false
@@ -13,6 +14,7 @@
           Rename-NetAdapter -Name $nic.Name -NewName 'LAB'
           $Ansible.Changed = $true
       }
+      {% if ip_lab is defined %}
       $ip = Get-NetIPAddress -InterfaceAlias 'LAB' -AddressFamily IPv4 -ErrorAction SilentlyContinue |
             Where-Object IPAddress -eq '{{ ip_lab }}'
       if (-not $ip) {
@@ -22,6 +24,21 @@
           New-NetIPAddress -InterfaceAlias 'LAB' -IPAddress '{{ ip_lab }}' -PrefixLength 24 -DefaultGateway '{{ gw_lab }}' | Out-Null
           $Ansible.Changed = $true
       }
+      {% else %}
+      # Sin ip_lab: IP por DHCP. Se espera a tener una IP de la red del gateway
+      if ((Get-NetIPInterface -InterfaceAlias 'LAB' -AddressFamily IPv4).Dhcp -ne 'Enabled') {
+          Set-NetIPInterface -InterfaceAlias 'LAB' -AddressFamily IPv4 -Dhcp Enabled
+          $Ansible.Changed = $true
+      }
+      $red = '{{ gw_lab }}'.Substring(0, '{{ gw_lab }}'.LastIndexOf('.') + 1)
+      $limite = (Get-Date).AddMinutes(2)
+      while (-not (Get-NetIPAddress -InterfaceAlias 'LAB' -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+                   Where-Object { $_.IPAddress.StartsWith($red) })) {
+          if ((Get-Date) -gt $limite) { throw "LAB sin IP por DHCP en $red" + "0/24 tras 2 minutos" }
+          ipconfig /renew LAB | Out-Null
+          Start-Sleep -Seconds 10
+      }
+      {% endif %}
       # Metrica alta: mientras exista la tarjeta del Default Switch, internet sigue saliendo por ella
       if ((Get-NetIPInterface -InterfaceAlias 'LAB' -AddressFamily IPv4).InterfaceMetric -ne 100) {
           Set-NetIPInterface -InterfaceAlias 'LAB' -AddressFamily IPv4 -InterfaceMetric 100

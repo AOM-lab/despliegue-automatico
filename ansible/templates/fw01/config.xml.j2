@@ -185,7 +185,7 @@
     </opt6>
   </interfaces>
   <dnsmasq version="1.0.9" persisted_at="1795778579.02" description="Dnsmasq DNS and DHCP">
-    <enable>1</enable>
+    <enable>0</enable>
     <regdhcp>0</regdhcp>
     <regdhcpstatic>0</regdhcpstatic>
     <dhcpfirst>0</dhcpfirst>
@@ -222,46 +222,6 @@
       <log_quiet>0</log_quiet>
     </dhcp>
     <no_ident>1</no_ident>
-    <dhcp_ranges uuid="ffe99d51-7518-4465-90d7-c55f2374a1f1">
-      <interface>lan</interface>
-      <set_tag/>
-      <start_addr>192.168.1.100</start_addr>
-      <end_addr>192.168.1.199</end_addr>
-      <subnet_mask/>
-      <constructor/>
-      <mode/>
-      <prefix_len/>
-      <lease_time/>
-      <domain_type>range</domain_type>
-      <domain/>
-      <nosync>0</nosync>
-      <ra_mode/>
-      <ra_priority/>
-      <ra_mtu/>
-      <ra_interval/>
-      <ra_router_lifetime/>
-      <description/>
-    </dhcp_ranges>
-    <dhcp_ranges uuid="899fbd53-eb1f-4708-812c-d92834a2be34">
-      <interface>lan</interface>
-      <set_tag/>
-      <start_addr>::1000</start_addr>
-      <end_addr>::2000</end_addr>
-      <subnet_mask/>
-      <constructor>lan</constructor>
-      <mode/>
-      <prefix_len/>
-      <lease_time/>
-      <domain_type>range</domain_type>
-      <domain/>
-      <nosync>0</nosync>
-      <ra_mode>slaac</ra_mode>
-      <ra_priority/>
-      <ra_mtu/>
-      <ra_interval/>
-      <ra_router_lifetime/>
-      <description/>
-    </dhcp_ranges>
   </dnsmasq>
   <filter>
   </filter>
@@ -487,7 +447,23 @@
     <cron version="1.0.4" persisted_at="1795778578.91" description="Cron settings">
       <jobs/>
     </cron>
-    <DHCRelay version="1.0.1" persisted_at="1795778578.91" description="DHCRelay configuration"/>
+    <DHCRelay version="1.0.1" persisted_at="1795778578.91" description="DHCRelay configuration">
+{% for d in fw_dhcrelay %}
+      <destinations uuid="{{ ('fw01-dhcrelay-destino-' ~ d.interfaz) | to_uuid }}">
+        <name>{{ d.nombre }}</name>
+        <server>{{ d.servidores | join(',') }}</server>
+      </destinations>
+      <relays uuid="{{ ('fw01-dhcrelay-' ~ d.interfaz) | to_uuid }}">
+        <enabled>1</enabled>
+        <interface>{{ d.interfaz }}</interface>
+        <destination>{{ ('fw01-dhcrelay-destino-' ~ d.interfaz) | to_uuid }}</destination>
+        <agent_info>0</agent_info>
+        <circuit_id/>
+        <remote_id/>
+        <carp_depend_on/>
+      </relays>
+{% endfor %}
+    </DHCRelay>
     <Netflow version="1.0.1" persisted_at="1795778578.91" description="NetFlow configuration">
       <capture>
         <interfaces/>

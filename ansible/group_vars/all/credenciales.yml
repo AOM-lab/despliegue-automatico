@@ -13,3 +13,6 @@ dominio_admin_password: "Aomtech2026!"
 
 # Modo de restauracion de servicios de directorio (DSRM) de los DC
 dsrm_password: "Dsrm2026!"
+
+# Secreto compartido de la conmutacion por error del DHCP (DC01 y DC02)
+dhcp_failover_secreto: "Dhcp2026!"

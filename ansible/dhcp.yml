@@ -1,0 +1,109 @@
+# DHCP en DC01 y DC02: rol, autorizacion en AD, ambitos (en DC01) y
+# conmutacion por error con DC02. Las peticiones de los puestos llegan a
+# traves del relay de FW01 (fw01-config.yml).
+#
+# Se ejecuta como el administrador del dominio (become): autorizar un DHCP en
+# AD exige permisos de Enterprise Admins, y la conmutacion por error configura
+# tambien a DC02 desde DC01 (con become, las credenciales llegan al segundo
+# equipo; con WinRM a secas no).
+
+- name: Rol DHCP en los controladores
+  hosts: dominio
+  gather_facts: false
+  # Cualquier error de PowerShell para la tarea (por defecto, win_powershell
+  # solo falla con errores que interrumpen el script)
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop
+  vars: &admin_dominio
+    ansible_become: true
+    ansible_become_method: runas
+    ansible_become_user: "Administrator@{{ dominio_dns }}"
+    ansible_become_password: "{{ dominio_admin_password }}"
+  tasks:
+    - name: Rol DHCP con sus herramientas
+      ansible.windows.win_feature:
+        name: DHCP
+        include_management_tools: true
+
+    # Lo que hace el asistente de "completar la configuracion de DHCP":
+    # grupos de seguridad, autorizacion en AD y aviso al Administrador del servidor
+    - name: Grupos de seguridad y autorizacion en AD
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $nombre = "$env:COMPUTERNAME.{{ dominio_dns }}".ToLower()
+          if (-not (Get-LocalGroup -Name 'DHCP Administrators' -ErrorAction SilentlyContinue) -and
+              -not (Get-ADGroup -Filter "Name -eq 'DHCP Administrators'" -ErrorAction SilentlyContinue)) {
+              netsh dhcp add securitygroups | Out-Null
+              Restart-Service DHCPServer
+              $Ansible.Changed = $true
+          }
+          if (-not (Get-DhcpServerInDC | Where-Object DnsName -eq $nombre)) {
+              Add-DhcpServerInDC -DnsName $nombre -IPAddress '{{ ip_lab }}'
+              $Ansible.Changed = $true
+          }
+          $sm = 'HKLM:\SOFTWARE\Microsoft\ServerManager\Roles\12'
+          if ((Get-ItemProperty $sm -ErrorAction SilentlyContinue).ConfigurationState -ne 2) {
+              Set-ItemProperty $sm -Name ConfigurationState -Value 2
+              $Ansible.Changed = $true
+          }
+
+- name: Ambitos y conmutacion por error (desde DC01)
+  hosts: DC01
+  gather_facts: false
+  # Cualquier error de PowerShell para la tarea (por defecto, win_powershell
+  # solo falla con errores que interrumpen el script)
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop
+  vars: *admin_dominio
+  tasks:
+    - name: Ambitos con sus opciones
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          if (-not (Get-DhcpServerv4Scope -ScopeId '{{ item.red }}' -ErrorAction SilentlyContinue)) {
+              Add-DhcpServerv4Scope -Name '{{ item.nombre }}' -StartRange '{{ item.inicio }}' -EndRange '{{ item.fin }}' -SubnetMask '{{ item.mascara }}' -State Active
+              $Ansible.Changed = $true
+          }
+          $op = Get-DhcpServerv4OptionValue -ScopeId '{{ item.red }}' -ErrorAction SilentlyContinue
+          $router = ($op | Where-Object OptionId -eq 3).Value -join ','
+          $dns    = ($op | Where-Object OptionId -eq 6).Value -join ','
+          $dom    = ($op | Where-Object OptionId -eq 15).Value -join ','
+          if ($router -ne '{{ item.gateway }}' -or $dns -ne '{{ dns_dc | join(",") }}' -or $dom -ne '{{ dominio_dns }}') {
+              Set-DhcpServerv4OptionValue -ScopeId '{{ item.red }}' -Router '{{ item.gateway }}' -DnsServer ('{{ dns_dc | join(",") }}'.Split(',')) -DnsDomain '{{ dominio_dns }}'
+              $Ansible.Changed = $true
+          }
+      loop: "{{ dhcp_ambitos }}"
+      loop_control:
+        label: "{{ item.nombre }} ({{ item.red }})"
+      register: ambitos
+      vars:
+        dns_dc: "{{ groups['dominio'] | map('extract', hostvars, 'ip_lab') | list }}"
+
+    - name: Conmutacion por error con DC02 (carga repartida 50/50)
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $fo = Get-DhcpServerv4Failover -Name '{{ dhcp_failover_nombre }}' -ErrorAction SilentlyContinue
+          $ambitos = '{{ dhcp_ambitos | map(attribute='red') | join(',') }}'.Split(',')
+          if (-not $fo) {
+              # -Force: con -SharedSecret, el comando pide confirmacion y sin -Force falla
+              Add-DhcpServerv4Failover -Name '{{ dhcp_failover_nombre }}' -PartnerServer 'dc02.{{ dominio_dns }}' -ScopeId $ambitos -LoadBalancePercent 50 -SharedSecret '{{ dhcp_failover_secreto }}' -Force
+              $Ansible.Changed = $true
+          }
+          else {
+              $faltan = $ambitos | Where-Object { $fo.ScopeId.IPAddressToString -notcontains $_ }
+              if ($faltan) {
+                  Add-DhcpServerv4FailoverScope -Name '{{ dhcp_failover_nombre }}' -ScopeId $faltan -Confirm:$false
+                  $Ansible.Changed = $true
+              }
+          }
+
+    # Los cambios en un ambito ya compartido no pasan solos al otro DC:
+    # se replican a mano (Microsoft: Invoke-DhcpServerv4FailoverReplication)
+    - name: Replicar la configuracion de los ambitos en DC02
+      ansible.windows.win_powershell:
+        script: Invoke-DhcpServerv4FailoverReplication -Name '{{ dhcp_failover_nombre }}' -Force | Out-Null
+      when: ambitos is changed
