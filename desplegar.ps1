@@ -1,4 +1,4 @@
-# Despliegue completo del lab AOM-Technologies (fase 1), de cero a cerrado.
+# Despliegue completo del lab AOM-Technologies (fases 1 y 2), de cero a cerrado.
 #
 #   .\desplegar.ps1              todo, y al final cierra el despliegue
 #   .\desplegar.ps1 -SinCerrar   deja conectadas las tarjetas del Default Switch
@@ -93,14 +93,17 @@ Playbook 'dhcp.yml'
 Paso 'Usuarios y grupos'
 Playbook 'usuarios.yml'
 
-Paso 'MON01, ADM01 y PC01'
-Invoke-Vagrant up MON01 ADM01 PC01
+Paso 'MON01, ADM01, PC01 y FS01'
+Invoke-Vagrant up MON01 ADM01 PC01 FS01
 Actualizar-Ansible
 Playbook 'mon01.yml'
 Playbook 'equipos.yml'
 
 Paso 'Directivas (contrasenas, auditoria y GPO)'
 Playbook 'directivas.yml'
+
+Paso 'FS01: carpetas por departamento'
+Playbook 'fs01.yml'
 
 Paso 'Monitorizacion: agentes de Wazuh y Sysmon'
 Playbook 'agentes.yml'

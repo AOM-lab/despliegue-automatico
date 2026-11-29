@@ -1,0 +1,26 @@
+# Servidor de ficheros FS01 (documentacion, apartado 6: Active Directory y AGDLP).
+# Una carpeta por departamento dentro de un recurso compartido. Con la
+# enumeracion basada en acceso, cada persona solo ve las carpetas que puede abrir.
+fs_servidor: "fs01.{{ dominio_dns }}"
+fs_recurso: Departamentos
+fs_ruta: 'D:\Departamentos'
+
+# Permisos (AGDLP): por cada departamento, dos grupos de dominio local del recurso.
+#   DL_<departamento>_Modificar  <- G_<departamento> (su propio departamento)
+#   DL_<departamento>_Lectura    <- los grupos de fs_lectura_todos
+# Direccion puede consultar las carpetas de todos los departamentos.
+fs_lectura_todos: [G_Direccion]
+
+# GPO con la unidad de red (preferencias de directiva de grupo, Drive Maps)
+fs_gpo: "LAB - Unidades de red"
+fs_unidad: P
+# Identificador fijo del elemento de la unidad (asi el archivo no cambia en
+# cada ejecucion y el playbook es idempotente)
+fs_gpo_uid: "{87714DD8-83E6-4B74-97B1-642FC3B557D4}"
+
+# Versiones anteriores (instantaneas de VSS) del disco de datos: a las 7:00 y
+# a las 12:00, las horas que propone Windows al activarlas, y hasta el 20 % del disco
+fs_vss_disparadores:
+  - { type: daily, start_boundary: "2026-01-01T07:00:00" }
+  - { type: daily, start_boundary: "2026-01-01T12:00:00" }
+fs_vss_max: "20%"

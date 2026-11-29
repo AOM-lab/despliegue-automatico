@@ -1,0 +1,70 @@
+# Comprobacion de FS01. Solo lee y crea un archivo de prueba que borra al momento.
+#   1. FS01: recurso, enumeracion basada en acceso, permisos e instantaneas.
+#   2. PC01: un usuario de Comercial entra en el recurso como lo haria desde
+#      su puesto: que ve, si puede escribir en su carpeta y si llega a otra.
+
+- name: FS01 - recurso, permisos y versiones anteriores
+  hosts: FS01
+  gather_facts: false
+  tasks:
+    - name: Estado de FS01
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          $Ansible.Changed = $false
+          $share = Get-SmbShare -Name '{{ fs_recurso }}'
+          $vol = Get-CimInstance Win32_Volume -Filter "DriveLetter='{{ fs_ruta[0] }}:'"
+          $permisos = Get-ChildItem '{{ fs_ruta }}' -Directory | ForEach-Object {
+              $acl = Get-Acl $_.FullName
+              '{0}: {1}{2}' -f $_.Name,
+                  (($acl.Access | Where-Object IdentityReference -like '*DL_*' |
+                      ForEach-Object { '{0}={1}' -f ($_.IdentityReference -replace '^.*\\'), $_.FileSystemRights }) -join ', '),
+                  $(if ($acl.AreAccessRulesProtected) { ' (sin herencia)' } else { ' (HEREDA)' })
+          }
+          [pscustomobject]@{
+              Recurso       = '\\{0}\{1} -> {2}' -f $env:COMPUTERNAME, $share.Name, $share.Path
+              Enumeracion   = "$($share.FolderEnumerationMode)"
+              Permisos      = $permisos
+              Instantaneas  = @(Get-CimInstance Win32_ShadowCopy | Where-Object VolumeName -eq $vol.DeviceID).Count
+              Tarea         = "$((Get-ScheduledTask -TaskName 'LAB - Instantaneas de {{ fs_ruta[0] }}').State)"
+          }
+      register: fs
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ fs.output[0] }}"
+
+- name: PC01 - acceso de un usuario de Comercial
+  hosts: PC01
+  gather_facts: false
+  tasks:
+    - name: Elegir un usuario de Comercial del CSV
+      community.general.read_csv:
+        path: "{{ playbook_dir }}/files/usuarios.csv"
+      register: csv
+      delegate_to: localhost
+
+    - name: Que ve y que puede hacer
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $raiz = '\\{{ fs_servidor }}\{{ fs_recurso }}'
+          $prueba = "$raiz\Comercial\prueba-ansible-$env:USERNAME.txt"
+          $escribe = try { Set-Content $prueba 'prueba' -ErrorAction Stop; Remove-Item $prueba -ErrorAction Stop; $true } catch { $false }
+          $otra = try { [bool](Get-ChildItem "$raiz\Desarrollo" -ErrorAction Stop) -or $true } catch { $false }
+          [pscustomobject]@{
+              Usuario              = "$env:USERDOMAIN\$env:USERNAME"
+              Ve_en_el_recurso     = (Get-ChildItem $raiz -ErrorAction SilentlyContinue).Name -join ', '
+              Escribe_en_Comercial = $escribe
+              Entra_en_Desarrollo  = $otra
+          }
+      vars:
+        ansible_become: true
+        ansible_become_method: runas
+        ansible_become_user: "{{ dominio_netbios }}\\{{ (csv.list | selectattr('departamento', 'equalto', 'Comercial') | first).usuario }}"
+        ansible_become_password: "{{ usuarios_password }}"
+      register: acceso
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ acceso.output[0] }}"
