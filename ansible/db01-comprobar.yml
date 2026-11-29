@@ -1,0 +1,98 @@
+# Comprobacion de DB01. Solo lee: las pruebas de permisos van dentro de una
+# transaccion que se deshace (ROLLBACK).
+
+- name: DB01 - PostgreSQL, TLS, accesos y permisos
+  hosts: DB01
+  gather_facts: false
+  vars:
+    ca: /usr/local/share/ca-certificates/{{ ca_nombre | lower }}.crt
+  tasks:
+    - name: Estado
+      ansible.builtin.shell: |
+        echo "PostgreSQL: $(psql -tAc 'SHOW server_version') | escucha: $(psql -tAc 'SHOW listen_addresses') | TLS: $(psql -tAc 'SHOW ssl')"
+        echo "Tablas: $(psql -d {{ db_nombre }} -tAc "SELECT string_agg(relname || '=' || n_live_tup, ', ' ORDER BY relname) FROM pg_stat_user_tables")"
+      become_user: postgres
+      register: estado
+      changed_when: false
+
+    # El certificado que presenta PostgreSQL, validado contra la CA del lab
+    - name: Certificado TLS del puerto 5432
+      ansible.builtin.shell: |
+        openssl s_client -starttls postgres -connect {{ db_servidor }}:5432 -servername {{ db_servidor }} \
+          -CAfile {{ ca }} -verify_return_error </dev/null 2>/dev/null |
+          grep -E 'subject=|issuer=|Verify return code' | sed 's/^ *//'
+      register: tls
+      changed_when: false
+
+    # Desde DB01 no hay permiso: pg_hba.conf solo deja entrar a la aplicacion desde APP01
+    - name: La aplicacion desde otra IP (DB01) queda fuera
+      ansible.builtin.shell: |
+        PGPASSWORD='{{ db_app_password }}' psql "host={{ db_servidor }} dbname={{ db_nombre }} user={{ db_rol_app }} sslmode=verify-full sslrootcert={{ ca }}" -tAc 'SELECT 1' 2>&1 | head -1
+      register: fuera
+      changed_when: false
+      no_log: false
+
+    - name: Lo que puede y no puede hacer la aplicacion
+      ansible.builtin.shell: |
+        prueba() {
+          psql -d {{ db_nombre }} -tAc "BEGIN; SET ROLE {{ db_rol_app }}; $2; ROLLBACK;" >/dev/null 2>&1 \
+            && echo "$1: permitido" || echo "$1: denegado"
+        }
+        prueba "Leer lotes"            "SELECT count(*) FROM lotes"
+        prueba "Anadir una lectura"    "INSERT INTO lecturas (camara_id, momento, temperatura) VALUES (1, now(), 2.0)"
+        prueba "Borrar envios"         "DELETE FROM envios"
+        prueba "Borrar la tabla lotes" "DROP TABLE lotes"
+      become_user: postgres
+      register: permisos
+      changed_when: false
+
+    # El caso de uso: retirar un lote. Donde estuvo, si se paso de temperatura y a quien se envio
+    - name: Consulta de retirada del lote L2026-0010
+      ansible.builtin.command:
+        argv:
+          - psql
+          - -d
+          - "{{ db_nombre }}"
+          - -tA
+          - -F
+          - " | "
+          - -c
+          - >-
+            SELECT l.codigo, l.producto, c.nombre,
+                   min(r.temperatura) || ' a ' || max(r.temperatura) || ' C (rango ' || c.temp_min || ' a ' || c.temp_max || ')',
+                   CASE WHEN max(r.temperatura) > c.temp_max OR min(r.temperatura) < c.temp_min THEN 'FUERA DE RANGO' ELSE 'correcto' END,
+                   coalesce(e2.destino || ' (' || e2.transportista || ')', 'sin enviar')
+            FROM lotes l
+            JOIN estancias e ON e.lote_id = l.id
+            JOIN camaras c ON c.id = e.camara_id
+            JOIN lecturas r ON r.camara_id = c.id AND r.momento BETWEEN e.entrada AND coalesce(e.salida, now())
+            LEFT JOIN envios e2 ON e2.lote_id = l.id
+            WHERE l.codigo = 'L2026-0010'
+            GROUP BY l.codigo, l.producto, c.nombre, c.temp_min, c.temp_max, e2.destino, e2.transportista
+      become_user: postgres
+      register: retirada
+      changed_when: false
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg:
+          estado: "{{ estado.stdout_lines }}"
+          tls: "{{ tls.stdout_lines }}"
+          aplicacion_desde_DB01: "{{ fuera.stdout }}"
+          permisos_aplicacion: "{{ permisos.stdout_lines }}"
+          retirada_L2026_0010: "{{ retirada.stdout }}"
+
+- name: ADM01 - llega a la base de datos por FW01
+  hosts: ADM01
+  gather_facts: false
+  tasks:
+    - name: Puerto 5432 de DB01
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          "DB01:5432 desde ADM01: " + (Test-NetConnection {{ db_servidor }} -Port 5432 -WarningAction SilentlyContinue).TcpTestSucceeded
+      register: adm
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ adm.output[0] }}"

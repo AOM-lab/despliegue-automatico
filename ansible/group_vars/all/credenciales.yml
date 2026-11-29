@@ -28,3 +28,8 @@ wazuh_admin_password: "Wazuh2026*"
 # administracion (adm.*). Cumplen la complejidad por defecto de Windows.
 usuarios_password: "Bienvenido2026!"
 admins_password: "Administra2026!"
+
+# Base de datos "trazabilidad" (DB01): usuario de la aplicacion (APP01) y
+# usuario de administracion (desde ADM01)
+db_app_password: "Trazabilidad2026!"
+db_admin_password: "AdminBD2026!"

@@ -1,0 +1,53 @@
+# Red y hora del lab en un Ubuntu (servidores; MON01 tiene su propio playbook).
+# Tarjeta del lab localizada por su MAC, IP fija, ruta a las demas redes y
+# salida por defecto por FW01, DNS de los DC y hora por NTP.
+# Variables del equipo: mac_lab, ip_lab, gw_lab y ntp_lab (lista de servidores).
+# La play que lo importa define los handlers "Aplicar netplan" y "Reiniciar timesyncd".
+
+- name: Red del lab
+  ansible.builtin.copy:
+    dest: /etc/netplan/60-lab.yaml
+    mode: "0600"
+    content: |
+      network:
+        version: 2
+        ethernets:
+          lab:
+            match:
+              macaddress: "{{ mac_lab }}"
+            set-name: lab
+            addresses: [{{ ip_lab }}/24]
+            routes:
+              - to: {{ red_lab }}
+                via: {{ gw_lab }}
+              # Salida por defecto por FW01. Metrica 200: mientras exista la
+              # tarjeta de aprovisionamiento, manda la suya
+              - to: default
+                via: {{ gw_lab }}
+                metric: 200
+            nameservers:
+              addresses: {{ groups['dominio'] | map('extract', hostvars, 'ip_lab') | list }}
+              search: [{{ dominio_dns }}]
+  notify: Aplicar netplan
+
+- name: Carpeta de configuracion de timesyncd
+  ansible.builtin.file:
+    path: /etc/systemd/timesyncd.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Hora por NTP ({{ ntp_lab | join(', ') }})
+  ansible.builtin.copy:
+    dest: /etc/systemd/timesyncd.conf.d/lab.conf
+    content: |
+      [Time]
+      NTP={{ ntp_lab | join(' ') }}
+  notify: Reiniciar timesyncd
+
+# La plantilla de Ubuntu deja la mitad del disco sin usar (LVM)
+- name: Usar todo el disco en /
+  community.general.lvol:
+    vg: ubuntu-vg
+    lv: ubuntu-lv
+    size: 100%VG
+    resizefs: true

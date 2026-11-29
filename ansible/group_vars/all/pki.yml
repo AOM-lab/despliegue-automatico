@@ -7,3 +7,7 @@ ca_nombre: AOMTECH-CA
 ca_clave: 2048          # Valor por defecto que recomienda Microsoft
 ca_hash: SHA256
 ca_anos: 10
+
+# Direccion de CA01 para las tareas delegadas (tareas/certificado-linux.yml):
+# la del Default Switch durante el despliegue y, cerrado, la del lab
+ca01_host: "{{ ips_despliegue[ca_servidor] | default(hostvars[ca_servidor].ip_lab) }}"

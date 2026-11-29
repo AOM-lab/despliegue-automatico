@@ -1,0 +1,194 @@
+# Fase 2, DB01: PostgreSQL con la base de datos "trazabilidad".
+#   1. DC01: nombres en el DNS del dominio para los Ubuntu (no estan en el dominio).
+#   2. DB01: red, hora, disco, certificado de CA01 y PostgreSQL con TLS,
+#      solo para APP01 y ADM01, roles de minimo privilegio, esquema y datos.
+# Requisitos: CA01 (ca01.yml) y la regla ADM01 -> DB01 en FW01 (fw01-config.yml).
+
+- name: DC01 - nombres de los Ubuntu en el DNS
+  hosts: DC01
+  gather_facts: false
+  tasks:
+    - name: Registro A de cada Ubuntu del lab
+      ansible.windows.win_dns_record:
+        name: "{{ item | lower }}"
+        zone: "{{ dominio_dns }}"
+        type: A
+        value: "{{ hostvars[item].ip_lab }}"
+        state: present
+      loop: "{{ groups['linux'] }}"
+
+- name: DB01 - sistema y certificado
+  hosts: DB01
+  gather_facts: false
+  vars:
+    # En la red de Servidores la hora llega de los DC, como al resto del dominio
+    ntp_lab: "{{ groups['dominio'] | map('extract', hostvars, 'ip_lab') | list }}"
+    cert_grupo: ssl-cert
+  tasks:
+    - name: Red, hora y disco
+      ansible.builtin.import_tasks: tareas/red-lab-linux.yml
+
+    - name: Aplicar la red ya (el certificado y PostgreSQL la necesitan)
+      ansible.builtin.meta: flush_handlers
+
+    - name: Esperar a que apt este libre
+      ansible.builtin.shell: |
+        for i in $(seq 1 60); do
+          fuser /var/lib/dpkg/lock-frontend /var/lib/apt/lists/lock >/dev/null 2>&1 || exit 0
+          sleep 10
+        done
+        exit 1
+      changed_when: false
+
+    # acl: Ansible lo necesita para ejecutar tareas como el usuario postgres.
+    # ssl-cert: el grupo con el que PostgreSQL lee la clave del certificado
+    - name: PostgreSQL {{ db_version }} y lo que necesita Ansible
+      ansible.builtin.apt:
+        name: ["postgresql-{{ db_version }}", python3-psycopg2, acl, ssl-cert]
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Certificado de CA01
+      ansible.builtin.import_tasks: tareas/certificado-linux.yml
+
+  handlers:
+    - name: Aplicar netplan
+      ansible.builtin.command: netplan apply
+    - name: Reiniciar timesyncd
+      ansible.builtin.service:
+        name: systemd-timesyncd
+        state: restarted
+
+- name: DB01 - PostgreSQL
+  hosts: DB01
+  gather_facts: false
+  vars:
+    conf: "/etc/postgresql/{{ db_version }}/main"
+    certificado: "/etc/ssl/lab/{{ inventory_hostname | lower }}"
+  tasks:
+    # Ubuntu incluye la carpeta conf.d al final de postgresql.conf: lo de aqui manda
+    - name: Configuracion del lab (escucha, TLS y registro de conexiones)
+      ansible.builtin.copy:
+        dest: "{{ conf }}/conf.d/lab.conf"
+        owner: postgres
+        group: postgres
+        mode: "0644"
+        content: |
+          # Ansible (db01.yml)
+          listen_addresses = 'localhost,{{ ip_lab }}'
+          password_encryption = 'scram-sha-256'
+          ssl = on
+          ssl_cert_file = '{{ certificado }}.crt'
+          ssl_key_file = '{{ certificado }}.key'
+          ssl_min_protocol_version = 'TLSv1.2'
+          # Para la monitorizacion: quien se conecta y quien falla
+          log_connections = on
+          log_disconnections = on
+      notify: Reiniciar PostgreSQL
+
+    # Solo por TLS (hostssl), solo esos usuarios, desde esa IP y a esta base de datos
+    - name: Accesos permitidos (pg_hba.conf)
+      community.postgresql.postgresql_pg_hba:
+        dest: "{{ conf }}/pg_hba.conf"
+        contype: hostssl
+        databases: "{{ db_nombre }}"
+        users: "{{ item.usuario }}"
+        address: "{{ item.origen }}"
+        method: scram-sha-256
+        comment: "{{ item.desc }} (Ansible)"
+        state: present
+      loop: "{{ db_acceso }}"
+      loop_control:
+        label: "{{ item.usuario }} desde {{ item.desc }}"
+      notify: Recargar PostgreSQL
+
+    - name: Aplicar configuracion
+      ansible.builtin.meta: flush_handlers
+
+    - name: Roles
+      community.postgresql.postgresql_user:
+        name: "{{ item.nombre }}"
+        password: "{{ item.clave | default(omit) }}"
+        role_attr_flags: "{{ item.atributos }}"
+      loop:
+        - { nombre: "{{ db_rol_propietario }}", atributos: NOLOGIN }
+        - { nombre: "{{ db_rol_admin }}", atributos: LOGIN, clave: "{{ db_admin_password }}" }
+        - { nombre: "{{ db_rol_app }}",   atributos: LOGIN, clave: "{{ db_app_password }}" }
+      loop_control:
+        label: "{{ item.nombre }}"
+      become_user: postgres
+
+    - name: El administrador actua como propietario
+      community.postgresql.postgresql_membership:
+        groups: ["{{ db_rol_propietario }}"]
+        target_roles: ["{{ db_rol_admin }}"]
+        state: present
+      become_user: postgres
+
+    - name: Base de datos {{ db_nombre }}
+      community.postgresql.postgresql_db:
+        name: "{{ db_nombre }}"
+        owner: "{{ db_rol_propietario }}"
+        encoding: UTF-8
+        template: template0
+      become_user: postgres
+      register: bd
+
+    # Esquema y datos de ejemplo solo la primera vez (si no existe la tabla envios)
+    - name: Comprobar si ya hay esquema
+      ansible.builtin.command: >-
+        psql -d {{ db_nombre }} -tAc "SELECT to_regclass('public.envios') IS NOT NULL"
+      become_user: postgres
+      register: hay_esquema
+      changed_when: false
+
+    - name: Esquema y datos de ejemplo
+      when: hay_esquema.stdout != 't'
+      block:
+        - name: Copiar los SQL
+          ansible.builtin.copy:
+            src: "files/db01/{{ item }}"
+            dest: "/var/lib/postgresql/{{ item }}"
+            owner: postgres
+            mode: "0600"
+          loop: [esquema.sql, datos.sql]
+
+        # Como el rol propietario: las tablas quedan a su nombre
+        - name: Crear tablas y cargar datos
+          ansible.builtin.command: >-
+            psql -v ON_ERROR_STOP=1 -d {{ db_nombre }}
+            -c "SET ROLE {{ db_rol_propietario }}"
+            -f /var/lib/postgresql/esquema.sql
+            -f /var/lib/postgresql/datos.sql
+          become_user: postgres
+
+    # Minimo privilegio: nadie sin permiso explicito; la aplicacion lee, anade y
+    # modifica, pero no borra ni cambia la estructura
+    - name: Permisos
+      ansible.builtin.command:
+        argv:
+          - psql
+          - -v
+          - ON_ERROR_STOP=1
+          - -d
+          - "{{ db_nombre }}"
+          - -c
+          - >-
+            REVOKE ALL ON DATABASE {{ db_nombre }} FROM PUBLIC;
+            REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+            GRANT CONNECT ON DATABASE {{ db_nombre }} TO {{ db_rol_app }}, {{ db_rol_admin }};
+            GRANT USAGE ON SCHEMA public TO {{ db_rol_app }};
+            GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO {{ db_rol_app }};
+            GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO {{ db_rol_app }};
+      become_user: postgres
+      changed_when: false
+
+  handlers:
+    - name: Reiniciar PostgreSQL
+      ansible.builtin.service:
+        name: postgresql
+        state: restarted
+    - name: Recargar PostgreSQL
+      ansible.builtin.service:
+        name: postgresql
+        state: reloaded

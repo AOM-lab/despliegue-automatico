@@ -1,0 +1,18 @@
+# Plataforma de trazabilidad: base de datos en DB01 (PostgreSQL de Ubuntu 24.04)
+db_nombre: trazabilidad
+db_servidor: "db01.{{ dominio_dns }}"
+db_version: 16
+
+# Roles (minimo privilegio):
+#   trazabilidad_propietario  sin inicio de sesion; es el dueno de las tablas
+#   admin_trazabilidad        administracion desde ADM01 (miembro del propietario)
+#   app_trazabilidad          la aplicacion: leer, anadir y modificar datos;
+#                             no puede borrar ni cambiar la estructura
+db_rol_propietario: trazabilidad_propietario
+db_rol_admin: admin_trazabilidad
+db_rol_app: app_trazabilidad
+
+# Quien puede conectarse (pg_hba.conf), siempre con TLS y scram-sha-256
+db_acceso:
+  - { usuario: app_trazabilidad,   origen: 10.10.10.40/32, desc: "APP01" }
+  - { usuario: admin_trazabilidad, origen: 10.10.30.10/32, desc: "ADM01" }
