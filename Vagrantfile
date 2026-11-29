@@ -70,6 +70,7 @@ Vagrant.configure("2") do |config|
     "ADM01" => { box: "aom/windows-11",          memoria: 4096, red: "LAB-Gestion",      mac: "00155D0A1E0A" },  # 10.10.30.10
     "PC01"  => { box: "aom/windows-11",          memoria: 4096, red: "LAB-Trabajadores", mac: "00155D0A1401" },  # DHCP
     # Fase 2
+    "CA01"  => { box: "aom/windows-server-2022", memoria: 2048, red: "LAB-Servidores",   mac: "00155D0A0A0F" },  # 10.10.10.15
     "FS01"  => { box: "aom/windows-server-2022", memoria: 3072, red: "LAB-Servidores",   mac: "00155D0A0A14", disco: 20 },  # 10.10.10.20
   }.each do |nombre, d|
     config.vm.define nombre, autostart: !nombre.start_with?("PC") do |w|
