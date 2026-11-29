@@ -1,0 +1,15 @@
+# Arranca el lab ya desplegado, en orden: primero el firewall y los DC.
+# Usa Hyper-V directamente y no "vagrant up": Vagrant volveria a conectar todas
+# las tarjetas al Default Switch (si se usa, despues: aprovisionamiento.ps1 -Desconectar).
+$orden = 'FW01', 'DC01', 'DC02', 'MON01', 'ANS01', 'ADM01', 'PC01'
+foreach ($nombre in $orden) {
+    $vm = Get-VM -Name $nombre -ErrorAction SilentlyContinue
+    if (-not $vm) { Write-Host "$nombre no existe"; continue }
+    if ($vm.State -ne 'Running') {
+        Start-VM -Name $nombre
+        Write-Host "$nombre arrancada"
+        # FW01 y los DC tienen que estar listos antes que el resto
+        if ($nombre -in 'FW01', 'DC01') { Start-Sleep -Seconds 60 }
+    }
+    else { Write-Host "$nombre ya estaba encendida" }
+}

@@ -35,7 +35,9 @@
     - name: DNS del dominio e internet por FW01
       ansible.builtin.shell: |
         getent hosts dc01.{{ dominio_dns }} >/dev/null && echo "DNS dominio: OK" || echo "DNS dominio: FALLA"
-        curl -s -o /dev/null -m 10 -w "Internet: %{http_code}\n" https://packages.wazuh.com/
+        # Cualquier respuesta HTTP (aunque sea 403) demuestra que hay salida; 000 = sin conexion
+        codigo=$(curl -s -o /dev/null -m 10 -w "%{http_code}" https://packages.wazuh.com/)
+        [ "$codigo" != "000" ] && echo "Internet: OK (HTTP $codigo)" || echo "Internet: FALLA"
       register: estado
       changed_when: false
 

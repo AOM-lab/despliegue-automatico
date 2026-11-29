@@ -1,0 +1,98 @@
+# Despliegue completo del lab AOM-Technologies (fase 1), de cero a cerrado.
+#
+#   .\desplegar.ps1              todo, y al final cierra el despliegue
+#   .\desplegar.ps1 -SinCerrar   deja conectadas las tarjetas del Default Switch
+#
+# Requisitos: PowerShell como administrador, en la carpeta del repositorio;
+# boxes registradas (aom/ubuntu-2404, aom/windows-server-2022, aom/windows-11)
+# y plantilla de FW01 fabricada con Packer. Se puede relanzar si algo falla:
+# cada paso comprueba lo que ya esta hecho.
+param([switch]$SinCerrar)
+$ErrorActionPreference = 'Stop'
+Set-Location $PSScriptRoot
+$inicio = Get-Date
+
+function Paso([string]$texto) {
+    Write-Host "`n=== $texto ($((Get-Date).ToString('HH:mm'))) ===" -ForegroundColor Cyan
+}
+function Comprobar([string]$que) {
+    if ($LASTEXITCODE -ne 0) { throw "Fallo: $que (codigo $LASTEXITCODE)" }
+}
+# (Nombre distinto de "vagrant": PowerShell no distingue mayusculas y la
+# funcion se llamaria a si misma)
+function Invoke-Vagrant {
+    vagrant @args
+    Comprobar "vagrant $args"
+}
+# IP de cada VM en el Default Switch y copia de la carpeta ansible a ANS01
+function Actualizar-Ansible {
+    .\hyperv\ips-despliegue.ps1
+    Invoke-Vagrant provision ANS01 --provision-with limpiar-ansible,copiar-ansible
+}
+function Playbook([string]$argumentos) {
+    Write-Host "ansible-playbook $argumentos" -ForegroundColor Yellow
+    vagrant ssh ANS01 -c "cd ~/ansible && ansible-playbook $argumentos"
+    Comprobar "ansible-playbook $argumentos"
+}
+
+Paso 'Requisitos'
+$boxes = vagrant box list
+foreach ($b in 'aom/ubuntu-2404', 'aom/windows-server-2022', 'aom/windows-11') {
+    if (-not ($boxes -match "^$([regex]::Escape($b)) ")) { throw "Falta la box $b (vagrant box add)" }
+}
+
+Paso 'Redes y FW01'
+.\hyperv\redes.ps1
+.\hyperv\crear-fw01.ps1
+
+Paso 'ANS01 (Ansible)'
+Invoke-Vagrant up ANS01
+Actualizar-Ansible
+Playbook 'ans01-red.yml'
+
+Paso 'Configuracion de FW01'
+# Recien creado, FW01 solo responde por su WAN; ya configurado, por GESTION
+$gestion = vagrant ssh ANS01 -c "nc -z -w 5 10.10.30.1 22 && echo SI || echo NO"
+if ($gestion -match 'SI') {
+    Playbook 'fw01-config.yml'
+}
+else {
+    $limite = (Get-Date).AddMinutes(10)
+    do {
+        Start-Sleep -Seconds 10
+        $wan = (Get-VMNetworkAdapter -VMName FW01 -Name WAN).IPAddresses |
+               Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1
+    } until ($wan -or (Get-Date) -gt $limite)
+    if (-not $wan) { throw 'FW01 no tiene IP en la WAN tras 10 minutos' }
+    Playbook "fw01-config.yml -e fw01_ip=$wan"
+}
+
+Paso 'DC01: bosque aomtech.lab'
+Invoke-Vagrant up DC01
+Actualizar-Ansible
+Playbook 'ad-dominio.yml --limit DC01'
+
+Paso 'DC02: segundo controlador'
+Invoke-Vagrant up DC02
+Actualizar-Ansible
+Playbook 'ad-dominio.yml --limit DC02'
+Playbook 'ad-dominio.yml'
+
+Paso 'DHCP'
+Playbook 'dhcp.yml'
+
+Paso 'MON01, ADM01 y PC01'
+Invoke-Vagrant up MON01 ADM01 PC01
+Actualizar-Ansible
+Playbook 'mon01.yml'
+Playbook 'equipos.yml'
+Playbook 'comprobar.yml'
+
+if (-not $SinCerrar) {
+    Paso 'Cierre: el trafico pasa por FW01'
+    .\hyperv\aprovisionamiento.ps1 -Desconectar
+    Actualizar-Ansible
+    Playbook 'comprobar.yml'
+}
+
+Paso "Lab desplegado en $([int]((Get-Date) - $inicio).TotalMinutes) minutos"
