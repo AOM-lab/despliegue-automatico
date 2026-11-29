@@ -56,6 +56,11 @@ all:
               gw_lab: 10.10.20.1
               ou_equipo: "OU=Puestos,OU=Equipos,OU=AOMTECH,DC=aomtech,DC=lab"
             # Fase 2
+            CA01:
+              ip_lab: 10.10.10.15
+              mac_lab: 00-15-5D-0A-0A-0F
+              gw_lab: 10.10.10.1
+              ou_equipo: "OU=Servidores,OU=AOMTECH,DC=aomtech,DC=lab"
             FS01:
               ip_lab: 10.10.10.20
               mac_lab: 00-15-5D-0A-0A-14

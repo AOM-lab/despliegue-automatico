@@ -1,0 +1,9 @@
+# Autoridad de certificacion del dominio (AD CS) en CA01.
+# Una sola CA raiz de empresa, en linea: segun Microsoft, valida para
+# organizaciones pequenas sin grandes necesidades de seguridad. Una empresa
+# grande tendria una raiz desconectada y CA subordinadas.
+ca_servidor: CA01
+ca_nombre: AOMTECH-CA
+ca_clave: 2048          # Valor por defecto que recomienda Microsoft
+ca_hash: SHA256
+ca_anos: 10

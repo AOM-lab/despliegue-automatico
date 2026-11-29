@@ -93,14 +93,17 @@ Playbook 'dhcp.yml'
 Paso 'Usuarios y grupos'
 Playbook 'usuarios.yml'
 
-Paso 'MON01, ADM01, PC01 y FS01'
-Invoke-Vagrant up MON01 ADM01 PC01 FS01
+Paso 'MON01, ADM01, PC01, CA01 y FS01'
+Invoke-Vagrant up MON01 ADM01 PC01 CA01 FS01
 Actualizar-Ansible
 Playbook 'mon01.yml'
 Playbook 'equipos.yml'
 
 Paso 'Directivas (contrasenas, auditoria y GPO)'
 Playbook 'directivas.yml'
+
+Paso 'CA01: autoridad de certificacion y certificados de los DC'
+Playbook 'ca01.yml'
 
 Paso 'FS01: carpetas por departamento'
 Playbook 'fs01.yml'

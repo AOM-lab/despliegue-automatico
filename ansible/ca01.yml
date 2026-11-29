@@ -1,0 +1,109 @@
+# Fase 2, CA01: autoridad de certificacion del dominio (AD CS) y certificados
+# de los DC para LDAPS.
+#   1. CA01: rol AD CS y CA raiz de empresa (Enterprise Root CA). Al ser de
+#      empresa, se publica en Active Directory y todos los equipos del dominio
+#      confian en ella.
+#   2. DC01 y DC02: piden su certificado por autoinscripcion (GPO "LAB -
+#      Autoinscripcion de certificados", en directivas.yml) y se comprueba que
+#      LDAPS (636) responde con un certificado valido.
+# Requisitos: CA01 unida al dominio (equipos.yml) y directivas.yml aplicado.
+
+- name: CA01 - autoridad de certificacion
+  hosts: CA01
+  gather_facts: false
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop
+  tasks:
+    - name: Rol AD CS (entidad de certificacion)
+      ansible.windows.win_feature:
+        name: ADCS-Cert-Authority
+        include_management_tools: true
+        state: present
+
+    # Instalar una CA de empresa requiere Enterprise Admins y Domain Admins:
+    # se ejecuta como el administrador del dominio
+    - name: CA raiz de empresa {{ ca_nombre }}
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $conf = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration' -Name Active -ErrorAction SilentlyContinue
+          if ($conf) {
+              if ($conf.Active -ne '{{ ca_nombre }}') { throw "Ya hay otra CA configurada: $($conf.Active)" }
+              return
+          }
+          Install-AdcsCertificationAuthority -CAType EnterpriseRootCA -CACommonName '{{ ca_nombre }}' `
+              -KeyLength {{ ca_clave }} -HashAlgorithmName {{ ca_hash }} `
+              -ValidityPeriod Years -ValidityPeriodUnits {{ ca_anos }} -Force | Out-Null
+          $Ansible.Changed = $true
+      vars:
+        ansible_become: true
+        ansible_become_method: runas
+        ansible_become_user: "Administrator@{{ dominio_dns }}"
+        ansible_become_password: "{{ dominio_admin_password }}"
+
+    - name: Servicio de la CA arrancado
+      ansible.windows.win_service:
+        name: CertSvc
+        start_mode: auto
+        state: started
+
+- name: DC01 y DC02 - certificado y LDAPS
+  hosts: dominio
+  gather_facts: false
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop
+  tasks:
+    # Se fuerza la autoinscripcion (gpupdate y certutil -pulse) y se espera al
+    # certificado: emitido por la CA del lab y con uso de autenticacion de servidor
+    - name: Certificado del DC emitido por {{ ca_nombre }}
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          function Buscar {
+              Get-ChildItem Cert:\LocalMachine\My | Where-Object {
+                  $_.Issuer -like '*CN={{ ca_nombre }}*' -and
+                  $_.EnhancedKeyUsageList.ObjectId -contains '1.3.6.1.5.5.7.3.1' -and
+                  $_.NotAfter -gt (Get-Date)
+              }
+          }
+          if (Buscar) { return }
+          gpupdate /target:computer /force | Out-Null
+          $limite = (Get-Date).AddMinutes(3)
+          while (-not (Buscar)) {
+              if ((Get-Date) -gt $limite) { throw 'El DC no ha recibido su certificado en 3 minutos' }
+              certutil -pulse | Out-Null
+              Start-Sleep -Seconds 15
+          }
+          $Ansible.Changed = $true
+      vars:
+        ansible_become: true
+        ansible_become_method: runas
+        ansible_become_user: SYSTEM
+
+    # Conexion TLS al propio DC por su nombre: falla si el certificado no es de
+    # confianza o no lleva el nombre del DC
+    - name: LDAPS (636) con certificado valido
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $fqdn = '{{ inventory_hostname | lower }}.{{ dominio_dns }}'
+          $tcp = New-Object Net.Sockets.TcpClient($fqdn, 636)
+          try {
+              $ssl = New-Object Net.Security.SslStream($tcp.GetStream(), $false)
+              $ssl.AuthenticateAsClient($fqdn)
+              $c = New-Object Security.Cryptography.X509Certificates.X509Certificate2($ssl.RemoteCertificate)
+              [pscustomobject]@{
+                  LDAPS     = "OK ($($ssl.SslProtocol))"
+                  Sujeto    = $c.Subject
+                  Emisor    = $c.Issuer
+                  Caduca    = $c.NotAfter.ToString('yyyy-MM-dd')
+              }
+          }
+          finally { $tcp.Close() }
+      register: ldaps
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ ldaps.output[0] }}"

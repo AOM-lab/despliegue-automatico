@@ -51,3 +51,11 @@ gpo_registro:
       - { clave: 'HKLM\Software\Policies\Microsoft\Windows NT\Terminal Services', valor: UserAuthentication, tipo: DWord, dato: 1 }
       - { clave: 'HKLM\Software\Policies\Microsoft\WindowsFirewall\FirewallRules', valor: LAB-RDP-ADM01, tipo: String,
           dato: 'v2.10|Action=Allow|Active=TRUE|Dir=In|Protocol=6|LPort=3389|RA4=10.10.30.10|Name=LAB: Escritorio remoto desde ADM01|' }
+  - nombre: "LAB - Autoinscripcion de certificados"
+    valores:
+      # Los equipos piden y renuevan solos los certificados de CA01 que les
+      # permiten sus plantillas (los DC, el suyo para LDAPS). 7 = activada, con
+      # renovacion y actualizacion de certificados
+      - { clave: 'HKLM\Software\Policies\Microsoft\Cryptography\AutoEnrollment', valor: AEPolicy,                    tipo: DWord,  dato: 7 }
+      - { clave: 'HKLM\Software\Policies\Microsoft\Cryptography\AutoEnrollment', valor: OfflineExpirationPercent,    tipo: DWord,  dato: 10 }
+      - { clave: 'HKLM\Software\Policies\Microsoft\Cryptography\AutoEnrollment', valor: OfflineExpirationStoreNames, tipo: String, dato: MY }
