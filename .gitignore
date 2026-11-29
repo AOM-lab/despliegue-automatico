@@ -1,8 +1,14 @@
+# Isos, boxes y salidas de Packer: pesan mucho y se regeneran
 Isos/
 boxes/
 *.iso
 *.box
 output-*/
 packer_cache/
+
+# Vagrant y registros
 .vagrant/
-*.logansible/group_vars/all/ips_despliegue.yml
+*.log
+
+# IPs del Default Switch: las genera hyperv/ips-despliegue.ps1 en cada despliegue
+ansible/group_vars/all/ips_despliegue.yml
