@@ -34,30 +34,32 @@ Vagrant.configure("2") do |config|
     end
   end
 
-  # Controladores de dominio (Windows Server 2022), red LAB-Servidores.
-  # MAC de la tarjeta LAB: 00-15-5D-0A-<red>-<host> en hexadecimal (0A = 10)
+  # Maquinas Windows. MAC de la tarjeta LAB: 00-15-5D-0A-<red>-<host> en
+  # hexadecimal (0A = 10, 14 = 20, 1E = 30). PC01 recibe la IP por DHCP.
   {
-    "DC01" => { memoria: 4096, mac: "00155D0A0A0A" },  # 10.10.10.10
-    "DC02" => { memoria: 3072, mac: "00155D0A0A0B" },  # 10.10.10.11
+    "DC01"  => { box: "aom/windows-server-2022", memoria: 4096, red: "LAB-Servidores",   mac: "00155D0A0A0A" },  # 10.10.10.10
+    "DC02"  => { box: "aom/windows-server-2022", memoria: 3072, red: "LAB-Servidores",   mac: "00155D0A0A0B" },  # 10.10.10.11
+    "ADM01" => { box: "aom/windows-11",          memoria: 4096, red: "LAB-Gestion",      mac: "00155D0A1E0A" },  # 10.10.30.10
+    "PC01"  => { box: "aom/windows-11",          memoria: 4096, red: "LAB-Trabajadores", mac: "00155D0A1401" },  # DHCP
   }.each do |nombre, d|
-    config.vm.define nombre do |dc|
-      dc.vm.box          = "aom/windows-server-2022"
-      dc.vm.hostname     = nombre
-      dc.vm.communicator = "winrm"
-      dc.vm.guest        = :windows
-      dc.vm.boot_timeout = 900
-      dc.vm.network "public_network", bridge: "Default Switch"
-      dc.vm.provider "hyperv" do |h|
+    config.vm.define nombre, autostart: !nombre.start_with?("PC") do |w|
+      w.vm.box          = d[:box]
+      w.vm.hostname     = nombre
+      w.vm.communicator = "winrm"
+      w.vm.guest        = :windows
+      w.vm.boot_timeout = 900
+      w.vm.network "public_network", bridge: "Default Switch"
+      w.vm.provider "hyperv" do |h|
         h.vmname       = nombre
         h.memory       = d[:memoria]
         h.cpus         = 2
         h.linked_clone = true
       end
-      dc.trigger.after :up do |t|
-        t.info = "Conectando #{nombre} a LAB-Servidores"
-        t.run  = { inline: "powershell -NoProfile -File hyperv/agregar-nic.ps1 -VMName #{nombre} -SwitchName LAB-Servidores -Mac #{d[:mac]}" }
+      w.trigger.after :up do |t|
+        t.info = "Conectando #{nombre} a #{d[:red]}"
+        t.run  = { inline: "powershell -NoProfile -File hyperv/agregar-nic.ps1 -VMName #{nombre} -SwitchName #{d[:red]} -Mac #{d[:mac]}" }
       end
-      dc.trigger.after :up do |t|
+      w.trigger.after :up do |t|
         t.info = "Quitando a #{nombre} la hora de Hyper-V"
         t.run  = { inline: "powershell -NoProfile -File hyperv/hora-sin-hyperv.ps1 -VMName #{nombre}" }
       end

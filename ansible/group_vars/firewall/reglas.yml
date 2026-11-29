@@ -27,6 +27,12 @@ fw_reglas:
   - { interfaz: opt3, proto: TCP, origen: 10.10.30.10, destino: redes_lab, puerto: admin_adm01, desc: "ADM01 administra todas las redes" }
   - { interfaz: opt3, proto: TCP, origen: 10.10.30.30, destino: redes_lab, puerto: admin_ans01, desc: "ANS01 aplica la configuracion" }
 
+  # --- GESTION: ADM01 es miembro del dominio (los mismos puertos que un puesto) ---
+  - { interfaz: opt3, proto: TCP/UDP, origen: opt3, destino: dcs, puerto: dc_tcpudp,     desc: "Gestion a los DC: DNS, Kerberos, LDAP, contrasena" }
+  - { interfaz: opt3, proto: TCP,     origen: opt3, destino: dcs, puerto: dc_tcp,        desc: "Gestion a los DC: RPC, SMB, catalogo global" }
+  - { interfaz: opt3, proto: TCP,     origen: opt3, destino: dcs, puerto: "49152-65535", desc: "Gestion a los DC: RPC dinamicos" }
+  - { interfaz: opt3, proto: UDP,     origen: opt3, destino: dcs, puerto: "123",         desc: "Gestion a los DC: hora" }
+
   # --- TRABAJADORES ---
   - { interfaz: opt2, proto: TCP/UDP, origen: opt2, destino: dcs, puerto: dc_tcpudp,     desc: "Trabajadores a los DC: DNS, Kerberos, LDAP, contrasena" }
   - { interfaz: opt2, proto: TCP,     origen: opt2, destino: dcs, puerto: dc_tcp,        desc: "Trabajadores a los DC: RPC, SMB, catalogo global" }

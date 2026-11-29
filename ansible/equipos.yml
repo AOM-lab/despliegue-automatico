@@ -1,0 +1,37 @@
+# Equipos Windows del lab: red, DNS de los DC y union al dominio aomtech.lab.
+# Requisitos: dominio montado (ad-dominio.yml) y reglas de FW01 aplicadas
+# (fw01-config.yml), porque el equipo llega a los DC a traves de FW01.
+
+- name: Equipos unidos al dominio
+  hosts: equipos
+  gather_facts: false
+  vars:
+    dns_dc: "{{ groups['dominio'] | map('extract', hostvars, 'ip_lab') | list }}"
+  tasks:
+    - name: Red del lab
+      ansible.builtin.import_tasks: tareas/red-lab-windows.yml
+
+    # Para encontrar el dominio hay que preguntar a los DC. En todas las
+    # tarjetas, para que el DNS del Default Switch no conteste antes.
+    - name: DNS hacia DC01 y DC02
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $deseado = '{{ dns_dc | join(",") }}'
+          foreach ($nic in Get-NetAdapter) {
+              $actual = (Get-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -AddressFamily IPv4).ServerAddresses -join ','
+              if ($actual -ne $deseado) {
+                  Set-DnsClientServerAddress -InterfaceIndex $nic.ifIndex -ServerAddresses $deseado.Split(',')
+                  $Ansible.Changed = $true
+              }
+          }
+
+    - name: Unir al dominio {{ dominio_dns }}
+      microsoft.ad.membership:
+        dns_domain_name: "{{ dominio_dns }}"
+        hostname: "{{ inventory_hostname }}"
+        domain_admin_user: "Administrator@{{ dominio_dns }}"
+        domain_admin_password: "{{ dominio_admin_password }}"
+        domain_ou_path: "{{ ou_equipo }}"
+        state: domain
+        reboot: true

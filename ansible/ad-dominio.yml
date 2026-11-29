@@ -6,49 +6,8 @@
   hosts: dominio
   gather_facts: false
   tasks:
-    - name: Tarjeta LAB (localizada por su MAC) con IP fija
-      ansible.windows.win_powershell:
-        script: |
-          $Ansible.Changed = $false
-          $nic = Get-NetAdapter | Where-Object MacAddress -eq '{{ mac_lab }}'
-          if (-not $nic) { throw "No hay ninguna tarjeta con la MAC {{ mac_lab }}" }
-          if ($nic.Name -ne 'LAB') {
-              Rename-NetAdapter -Name $nic.Name -NewName 'LAB'
-              $Ansible.Changed = $true
-          }
-          $ip = Get-NetIPAddress -InterfaceAlias 'LAB' -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-                Where-Object IPAddress -eq '{{ ip_lab }}'
-          if (-not $ip) {
-              Set-NetIPInterface -InterfaceAlias 'LAB' -AddressFamily IPv4 -Dhcp Disabled
-              Get-NetIPAddress -InterfaceAlias 'LAB' -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-                  Remove-NetIPAddress -Confirm:$false
-              New-NetIPAddress -InterfaceAlias 'LAB' -IPAddress '{{ ip_lab }}' -PrefixLength 24 -DefaultGateway '{{ gw_lab }}' | Out-Null
-              $Ansible.Changed = $true
-          }
-          # Metrica alta: mientras exista la tarjeta del Default Switch, internet sigue saliendo por ella
-          if ((Get-NetIPInterface -InterfaceAlias 'LAB' -AddressFamily IPv4).InterfaceMetric -ne 100) {
-              Set-NetIPInterface -InterfaceAlias 'LAB' -AddressFamily IPv4 -InterfaceMetric 100
-              $Ansible.Changed = $true
-          }
-          # Las demas redes del lab, siempre por FW01 (aunque exista la ruta por defecto del Default Switch)
-          if (-not (Get-NetRoute -DestinationPrefix '{{ red_lab }}' -InterfaceAlias 'LAB' -ErrorAction SilentlyContinue)) {
-              New-NetRoute -DestinationPrefix '{{ red_lab }}' -InterfaceAlias 'LAB' -NextHop '{{ gw_lab }}' | Out-Null
-              $Ansible.Changed = $true
-          }
-
-    # La tarjeta de aprovisionamiento (Default Switch) no forma parte del lab:
-    # su IP no debe publicarse en el DNS del dominio (paso 1 de Microsoft para
-    # controladores con varias tarjetas)
-    - name: La tarjeta de aprovisionamiento no se registra en DNS
-      ansible.windows.win_powershell:
-        script: |
-          $Ansible.Changed = $false
-          foreach ($nic in Get-NetAdapter | Where-Object Name -ne 'LAB') {
-              if ((Get-DnsClient -InterfaceIndex $nic.ifIndex).RegisterThisConnectionsAddress) {
-                  Set-DnsClient -InterfaceIndex $nic.ifIndex -RegisterThisConnectionsAddress $false
-                  $Ansible.Changed = $true
-              }
-          }
+    - name: Red del lab
+      ansible.builtin.import_tasks: tareas/red-lab-windows.yml
 
 - name: DC01 - bosque aomtech.lab y OU
   hosts: DC01
