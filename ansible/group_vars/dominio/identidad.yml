@@ -1,0 +1,17 @@
+# Usuarios y grupos del dominio (documentacion, apartado 6: Active Directory).
+# Los usuarios salen de files/usuarios.csv (nombres ficticios, salvo el autor).
+
+# Departamento -> OU (bajo OU=Usuarios) y grupo global (modelo AGDLP: el grupo
+# global reune a las personas; los permisos van a grupos de dominio local del
+# recurso, que se crean con cada recurso en la fase 2)
+departamentos:
+  - { ou: Direccion,      grupo: G_Direccion,      desc: "Direccion" }
+  - { ou: Desarrollo,     grupo: G_Desarrollo,     desc: "Desarrollo" }
+  - { ou: Operaciones,    grupo: G_Operaciones,    desc: "Operaciones y atencion al cliente" }
+  - { ou: Comercial,      grupo: G_Comercial,      desc: "Comercial" }
+  - { ou: Administracion, grupo: G_Administracion, desc: "Administracion y RR.HH." }
+  - { ou: IT,             grupo: G_IT,             desc: "IT" }
+
+# Cuentas de administracion separadas: cada persona de IT tiene su cuenta normal
+# (en el CSV) y otra adm.<usuario> para administrar, solo desde ADM01
+admins_grupos: ["Domain Admins"]

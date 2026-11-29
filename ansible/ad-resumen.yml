@@ -1,0 +1,25 @@
+# Resumen de Active Directory: personas por grupo de departamento y
+# miembros de Domain Admins. Sirve de comprobacion y de evidencia.
+
+- name: Resumen de AD
+  hosts: DC01
+  gather_facts: false
+  tasks:
+    - name: Personas por grupo y administradores del dominio
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          $Ansible.Changed = $false
+          $grupos = foreach ($g in Get-ADGroup -Filter "Name -like 'G_*'" | Sort-Object Name) {
+              '{0}: {1}' -f $g.Name, @(Get-ADGroupMember $g).Count
+          }
+          [pscustomobject]@{
+              Grupos        = $grupos
+              Usuarios      = @(Get-ADUser -Filter * -SearchBase 'OU=Usuarios,OU=AOMTECH,{{ dominio_dn }}').Count
+              DomainAdmins  = @(Get-ADGroupMember 'Domain Admins').SamAccountName
+          }
+      register: resumen
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ resumen.output[0] }}"
