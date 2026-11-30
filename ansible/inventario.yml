@@ -75,6 +75,14 @@ all:
               mac_lab: 00-15-5D-0A-0A-14
               gw_lab: 10.10.10.1
               ou_equipo: "OU=Servidores,OU=AOMTECH,DC=aomtech,DC=lab"
+        # Fase 2. BKP01 no esta en el dominio: si alguien se hace con el
+        # dominio, no se hace tambien con las copias
+        copias:
+          hosts:
+            BKP01:
+              ip_lab: 10.10.40.10
+              mac_lab: 00-15-5D-0A-28-0A
+              gw_lab: 10.10.40.1
       vars:
         # Durante el despliegue se entra por el Default Switch (IP que genera
         # hyperv/ips-despliegue.ps1). Cerrado el despliegue, por la red del lab:

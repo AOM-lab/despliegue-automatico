@@ -1,0 +1,36 @@
+# Copias de seguridad (fase 2). Que se copia: lo que no se puede reconstruir
+# desde Git. Lo demas se vuelve a desplegar con desplegar.ps1.
+#
+#   Windows (DC01, DC02, CA01, FS01): Copias de seguridad de Windows Server
+#     (wbadmin), cada noche, a la zona de entrada de BKP01. Volumenes criticos
+#     y estado del sistema: en los DC incluye Active Directory y SYSVOL; en
+#     CA01, la base de datos de la CA. En FS01, ademas, el disco de datos.
+#   DB01: BKP01 va a buscar la base de datos (pg_dump) por SSH cada 4 horas.
+#   BKP01 guarda cada copia con su fecha en el almacen, que no esta compartido,
+#   y borra las antiguas. El almacen esta deduplicado.
+
+copias_servidor: "bkp01.{{ dominio_dns }}"
+# Un recurso compartido por equipo (\\bkp01\Copia-<EQUIPO>), con la raiz en su
+# carpeta de la zona de entrada: wbadmin comprueba el permiso de escritura en la
+# raiz del recurso, no en la subcarpeta de destino
+copias_recurso_prefijo: "Copia-"
+copias_entrada: 'E:\Entrada'
+copias_almacen: 'E:\Almacen'
+copias_scripts: 'C:\Copias'
+
+# Copia de cada Windows: hora (escalonadas) y volumenes extra a la parte critica
+copias_windows:
+  - { equipo: DC01, hora: "21:00", incluir: "" }
+  - { equipo: DC02, hora: "21:30", incluir: "" }
+  - { equipo: CA01, hora: "22:00", incluir: "" }
+  - { equipo: FS01, hora: "22:30", incluir: "D:" }
+
+# Base de datos de DB01: cada 4 horas, con un usuario de sistema "copias" que
+# solo puede ejecutar pg_dump (orden forzada de SSH) y un rol de PostgreSQL de
+# solo lectura (pg_read_all_data)
+copias_bd_cada_horas: 4
+copias_bd_usuario: copias
+
+# Retencion en el almacen (dias)
+copias_dias_windows: 3
+copias_dias_bd: 7

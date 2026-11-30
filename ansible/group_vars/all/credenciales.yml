@@ -33,3 +33,10 @@ admins_password: "Administra2026!"
 # usuario de administracion (desde ADM01)
 db_app_password: "Trazabilidad2026!"
 db_admin_password: "AdminBD2026!"
+
+# Cuentas locales de BKP01 con las que cada Windows deja su copia en la zona
+# de entrada (una por equipo, cada una solo puede escribir en su carpeta).
+# Con la complejidad activada, la contrasena no puede contener ningun trozo de
+# 3 o mas letras del nombre completo de la cuenta ("Copia DC01"): ni "copia"
+# ni "dc01"
+copias_password: "Respaldo-Lab-2026!"

@@ -251,3 +251,61 @@ documentacion. Cada entrada: sintoma, causa, como se comprobo y solucion.
 - **Causa:** en Windows 11 las RSAT son caracteristicas a peticion que se descargan de Windows Update, una a una. En Microsoft Tech Community se describen tiempos de 15 a 30 minutos por herramienta. La alternativa rapida, la ISO "Languages and Optional Features", no esta disponible para la version de evaluacion.
 - **Solucion aplicada:** la tarea va como SYSTEM (`become_user: SYSTEM`), porque Windows Update no funciona con el inicio de sesion de red de WinRM. El progreso se puede seguir en `C:\Windows\Logs\CBS\CBS.log`.
 - **Pendiente:** meter las RSAT en una plantilla de Packer propia para ADM01, para que el despliegue no repita la espera.
+
+## FS01 (carpetas por departamento)
+
+### 45. Rutas con la barra doble
+- **Sintoma:** las carpetas se creaban con rutas como `D:\\Departamentos\\Comercial`.
+- **Causa:** `'\\'` de Jinja dentro de una cadena YAML entre comillas dobles acaba como dos barras.
+- **Solucion:** una variable `barra: '\'` (comillas simples de YAML, sin escapes) para unir las rutas.
+
+### 46. Agente de FS01 en "Pending" en la comprobacion
+- **Sintoma:** `agentes.yml` daba por mala la lista de agentes porque FS01, recien instalado, aparecia como `Pending`.
+- **Solucion:** la comprobacion de MON01 reintenta hasta que no queda ningun agente `Never connected`, `Disconnected` ni `Pending`.
+
+## CA01 y certificados
+
+### 47. Tareas delegadas en CA01 que se conectaban a DB01
+- **Sintoma:** al pedir el certificado de DB01, la tarea delegada en CA01 (`delegate_to`) intentaba conectar con la IP de DB01.
+- **Causa:** con `delegate_to`, las variables de conexion de la maquina delegada se plantillan con las del equipo original; `ansible_host` acababa con la IP de DB01.
+- **Solucion:** variable `ca01_host` en `group_vars/all/pki.yml` y `vars: ansible_host: "{{ ca01_host }}"` en cada tarea delegada.
+
+### 48. PC01 no confiaba en el certificado de APP01
+- **Sintoma:** desde PC01, `Invoke-WebRequest https://app01.aomtech.lab` fallaba por el certificado.
+- **Causa:** la raiz de la CA (AOMTECH-CA) llega a los equipos por directiva de grupo, y PC01 aun no la habia aplicado.
+- **Solucion:** `ca01.yml` termina con un play para `dominio:equipos` que, si falta la raiz, lanza `gpupdate` y `certutil -pulse` como SYSTEM.
+
+## Copias de seguridad (BKP01)
+
+### 49. Veeam Backup & Replication descartado
+- **Sintoma:** el instalador de Veeam 13.1.2.57 se cerraba con la excepcion 0x80131506 de .NET en todos los modos probados: con `become`, con un fichero de respuestas minimo, por WinRM normal y desde una tarea programada.
+- **Decision:** se abandona Veeam y se usan herramientas del propio sistema: Copias de seguridad de Windows Server (wbadmin) para DC01, DC02, CA01 y FS01, y `pg_dump` por SSH para DB01. BKP01 es un Windows Server fuera del dominio.
+
+### 50. Contrasena de las cuentas de copia rechazada
+- **Sintoma:** `win_user` fallaba con "The password does not meet the password policy requirements", aunque `net user` aceptaba la misma contrasena.
+- **Causa:** con la complejidad activada, Windows no acepta una contrasena que contenga trozos de 3 o mas caracteres del nombre completo de la cuenta (el nombre se parte por espacios, guiones, etc.). El nombre completo era "Copia DC01" y la contrasena llevaba "Copia".
+- **Solucion:** nombre completo "Copia <EQUIPO>" y una contrasena sin esos trozos (`copias_password` en `credenciales.yml`).
+
+### 51. wbadmin: "The user does not have write permission to the remote shared folder"
+- **Sintoma:** las copias de los 4 Windows no empezaban (evento 19, codigo 0x80790093). Con la cuenta de la copia, desde DC02 se podia escribir y crear carpetas en su carpeta de BKP01.
+- **Causa:** dos cosas. 1) wbadmin cambia los permisos de la carpeta de la copia, y con "Modificar" la cuenta no puede (`icacls` daba "Access is denied"). 2) wbadmin comprueba el permiso en la raiz del recurso compartido, no en la subcarpeta de destino; la raiz (`E:\Entrada`) era solo de administradores. Comprobado con un recurso temporal cuya raiz era la carpeta de DC02: la copia termino bien.
+- **Solucion:** un recurso compartido por equipo (`\\bkp01\Copia-<EQUIPO>`) con la raiz en su carpeta y control total solo para su cuenta y Administradores (recurso y NTFS).
+
+### 52. La clave SSH de BKP01 "demasiado abierta"
+- **Sintoma:** la copia de la base de datos fallaba: `WARNING: UNPROTECTED PRIVATE KEY FILE! ... Permissions for 'C:\Copias\clave_db01' are too open`.
+- **Causa:** OpenSSH para Windows solo usa una clave privada si su propietario y todos los que tienen permiso son SYSTEM, Administradores o el propio usuario. `ssh-keygen` la creo con la cuenta de Ansible (`vagrant`) de propietaria y con permiso para ella, y la tarea la usa como SYSTEM.
+- **Solucion:** `copias.yml` pone a SYSTEM de propietario y deja permiso solo a SYSTEM y Administradores.
+
+### 53. CA01: "The mounted backup volume is inaccessible"
+- **Sintoma:** la copia de CA01 copiaba la particion EFI y fallaba en C: (0x807800C5). La primera vez, con las 4 copias lanzadas a la vez, con "The specified backup disk cannot be found"; despues, siempre con "The mounted backup volume is inaccessible", tambien copiando solo C:.
+- **Descartado:** la memoria (minimo de 680 MB libres durante la copia), los escritores de VSS (todos bien) y la deduplicacion (DC02 copio bien encima de su copia deduplicada).
+- **Causa probable:** la primera copia de CA01 quedo cortada (un VHDX de 4 MB) y las siguientes intentaban reutilizarla. Microsoft avisa de que una copia nueva en una carpeta compartida va encima de la anterior y de que, si falla, puede quedar sin copia valida.
+- **Solucion:** la tarea de cada equipo ejecuta `C:\Copias\copia.ps1`, que borra la copia anterior de su recurso antes de lanzar wbadmin (BKP01 ya la ha guardado con su fecha en el almacen). La zona de entrada se excluye de la deduplicacion. Con esto, las 4 copias terminaron bien.
+
+### 54. Comandos de prueba que fallaban por las comillas
+- **Sintomas:** en bash, una `!` dentro de comillas dobles se interpreta como historial; en `win_shell` (forma libre), `'E:\Entrada\'` daba "unbalanced quotes" porque Ansible toma `\'` como comilla escapada.
+- **Solucion:** las pruebas largas van en un playbook escrito con `cat > archivo <<'EOF'` y usan `win_powershell` con `script:`, que Ansible no parte.
+
+### 55. Comprobacion de las copias
+- **Resultado (`copias-comprobar.yml`):** las 4 copias de Windows terminan con resultado 0; el archivo de prueba de FS01 se recupera de la imagen guardada con el mismo hash; en las imagenes estan `ntds.dit` (DC01) y `AOMTECH-CA.edb` (CA01); la copia de la base de datos se restaura en una base de prueba con los mismos registros (lotes 40, envios 30, lecturas 4033).
+- **Aviso sin efecto:** al traer la copia de la base de datos a ANS01, `fetch` avisa "Invalid Reparse Tag: 2147483667". Es la etiqueta de un archivo deduplicado (0x80000013) del almacen; la copia llega entera, como muestra la restauracion.

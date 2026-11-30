@@ -108,27 +108,11 @@
         name: FS-FileServer
         state: present
 
-    # El disco de datos lo anade Hyper-V (agregar-disco.ps1). Windows Server
-    # deja los discos nuevos sin conexion, asi que primero se conecta.
-    - name: "Disco de datos ({{ letra }}:)"
-      ansible.windows.win_powershell:
-        script: |
-          $Ansible.Changed = $false
-          if (Get-Volume -FileSystemLabel 'Datos' -ErrorAction SilentlyContinue) { return }
-          $ocupada = Get-CimInstance Win32_Volume -Filter "DriveLetter='{{ letra }}:'"
-          if ($ocupada -and $ocupada.DriveType -eq 5) {
-              # Una unidad de CD tiene la letra: se mueve a la Z:
-              $ocupada | Set-CimInstance -Property @{ DriveLetter = 'Z:' }
-          }
-          elseif ($ocupada) { throw "La letra {{ letra }}: ya la usa otro volumen" }
-          $disco = Get-Disk | Where-Object PartitionStyle -eq 'RAW' | Select-Object -First 1
-          if (-not $disco) { throw 'No hay ningun disco de datos sin inicializar (hyperv/agregar-disco.ps1)' }
-          if ($disco.IsOffline)  { Set-Disk -Number $disco.Number -IsOffline $false }
-          if ($disco.IsReadOnly) { Set-Disk -Number $disco.Number -IsReadOnly $false }
-          Initialize-Disk -Number $disco.Number -PartitionStyle GPT
-          New-Partition -DiskNumber $disco.Number -UseMaximumSize -DriveLetter {{ letra }} |
-              Format-Volume -FileSystem NTFS -NewFileSystemLabel 'Datos' -Confirm:$false | Out-Null
-          $Ansible.Changed = $true
+    - name: Disco de datos
+      ansible.builtin.include_tasks: tareas/disco-datos-windows.yml
+      vars:
+        disco_letra: "{{ letra }}"
+        disco_etiqueta: Datos
 
     - name: Carpetas
       ansible.windows.win_file:

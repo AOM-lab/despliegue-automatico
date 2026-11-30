@@ -114,7 +114,8 @@
 # (hasta 90 minutos): sin ella, los equipos no confian en los certificados
 # que firma CA01 (por ejemplo, el HTTPS de APP01).
 - name: Windows - confian en la CA del dominio
-  hosts: windows
+  # Los equipos del dominio (BKP01 no lo esta)
+  hosts: "dominio:equipos"
   gather_facts: false
   tasks:
     - name: Certificado raiz de {{ ca_nombre }} en las raices de confianza

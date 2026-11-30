@@ -1,0 +1,25 @@
+# Disco de datos de un Windows (lo anade Hyper-V con hyperv/agregar-disco.ps1):
+# conectado, inicializado (GPT) y formateado en NTFS con su letra y etiqueta.
+# Variables: disco_letra (por ejemplo D) y disco_etiqueta (por ejemplo Datos).
+# Windows Server deja los discos nuevos sin conexion, asi que primero se conecta.
+# Si la letra la tiene una unidad de CD/DVD, la unidad pasa a la Z:.
+
+- name: "Disco de datos ({{ disco_letra }}: {{ disco_etiqueta }})"
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $Ansible.Changed = $false
+      if (Get-Volume -FileSystemLabel '{{ disco_etiqueta }}' -ErrorAction SilentlyContinue) { return }
+      $ocupada = Get-CimInstance Win32_Volume -Filter "DriveLetter='{{ disco_letra }}:'"
+      if ($ocupada -and $ocupada.DriveType -eq 5) {
+          $ocupada | Set-CimInstance -Property @{ DriveLetter = 'Z:' }
+      }
+      elseif ($ocupada) { throw "La letra {{ disco_letra }}: ya la usa otro volumen" }
+      $disco = Get-Disk | Where-Object PartitionStyle -eq 'RAW' | Select-Object -First 1
+      if (-not $disco) { throw 'No hay ningun disco de datos sin inicializar (hyperv/agregar-disco.ps1)' }
+      if ($disco.IsOffline)  { Set-Disk -Number $disco.Number -IsOffline $false }
+      if ($disco.IsReadOnly) { Set-Disk -Number $disco.Number -IsReadOnly $false }
+      Initialize-Disk -Number $disco.Number -PartitionStyle GPT
+      New-Partition -DiskNumber $disco.Number -UseMaximumSize -DriveLetter {{ disco_letra }} |
+          Format-Volume -FileSystem NTFS -NewFileSystemLabel '{{ disco_etiqueta }}' -Confirm:$false | Out-Null
+      $Ansible.Changed = $true
