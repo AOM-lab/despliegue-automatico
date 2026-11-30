@@ -104,6 +104,28 @@ Vagrant.configure("2") do |config|
     end
   end
 
+  # WEB01: portal de clientes en la DMZ (Ubuntu 24.04). Fase 3, opcional: no
+  # arranca con un "vagrant up" sin nombre
+  config.vm.define "WEB01", autostart: false do |web|
+    web.vm.box      = "aom/ubuntu-2404"
+    web.vm.hostname = "WEB01"
+    web.vm.network "public_network", bridge: "Default Switch"
+    web.vm.provider "hyperv" do |h|
+      h.vmname       = "WEB01"
+      h.memory       = 2048
+      h.cpus         = 2
+      h.linked_clone = true
+    end
+    web.trigger.after :up do |t|
+      t.info = "Conectando WEB01 a LAB-DMZ"
+      t.run  = { inline: "powershell -NoProfile -File hyperv/agregar-nic.ps1 -VMName WEB01 -SwitchName LAB-DMZ -Mac 00155D0A320A" }  # 10.10.50.10
+    end
+    web.trigger.after :up do |t|
+      t.info = "Quitando a WEB01 la hora de Hyper-V"
+      t.run  = { inline: "powershell -NoProfile -File hyperv/hora-sin-hyperv.ps1 -VMName WEB01" }
+    end
+  end
+
   # Maquinas Windows. MAC de la tarjeta LAB: 00-15-5D-0A-<red>-<host> en
   # hexadecimal (0A = 10, 14 = 20, 1E = 30). PC01 recibe la IP por DHCP.
   {
@@ -117,6 +139,9 @@ Vagrant.configure("2") do |config|
     # BKP01: servidor de copias (fuera del dominio). Disco de datos dinamico
     # para la zona de entrada y el almacen (con deduplicacion)
     "BKP01" => { box: "aom/windows-server-2022", memoria: 4096, red: "LAB-Copias", mac: "00155D0A280A", disco: 300 },  # 10.10.40.10
+    # Fase 3 (opcional): mas puestos de trabajo, por DHCP
+    "PC02"  => { box: "aom/windows-11",          memoria: 4096, red: "LAB-Trabajadores", mac: "00155D0A1402" },  # DHCP
+    "PC03"  => { box: "aom/windows-11",          memoria: 4096, red: "LAB-Trabajadores", mac: "00155D0A1403" },  # DHCP
   }.each do |nombre, d|
     config.vm.define nombre, autostart: !nombre.start_with?("PC") do |w|
       w.vm.box          = d[:box]

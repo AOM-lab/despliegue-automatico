@@ -2,6 +2,7 @@
 # Tarjeta del lab localizada por su MAC, IP fija, ruta a las demas redes y
 # salida por defecto por FW01, DNS de los DC y hora por NTP.
 # Variables del equipo: mac_lab, ip_lab, gw_lab y ntp_lab (lista de servidores).
+# dns_lab (opcional): servidores DNS; si no se indica, los DC.
 # La play que lo importa define los handlers "Aplicar netplan" y "Reiniciar timesyncd".
 
 - name: Red del lab
@@ -26,7 +27,7 @@
                 via: {{ gw_lab }}
                 metric: 200
             nameservers:
-              addresses: {{ groups['dominio'] | map('extract', hostvars, 'ip_lab') | list }}
+              addresses: {{ dns_lab | default(groups['dominio'] | map('extract', hostvars, 'ip_lab') | list) }}
               search: [{{ dominio_dns }}]
   notify: Aplicar netplan
 

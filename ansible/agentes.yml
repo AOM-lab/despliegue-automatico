@@ -54,6 +54,17 @@
               <log_format>json</log_format>
             </localfile>
           </agent_config>
+          <!-- WEB01 (fase 3): Nginx del portal de clientes -->
+          <agent_config name="^WEB01$">
+            <localfile>
+              <location>/var/log/nginx/access.log</location>
+              <log_format>syslog</log_format>
+            </localfile>
+            <localfile>
+              <location>/var/log/nginx/error.log</location>
+              <log_format>syslog</log_format>
+            </localfile>
+          </agent_config>
         validate: /var/ossec/bin/verify-agent-conf -f %s
 
 - name: Windows - agente de Wazuh y Sysmon

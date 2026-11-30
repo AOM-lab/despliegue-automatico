@@ -162,6 +162,26 @@
             -f /var/lib/postgresql/datos.sql
           become_user: postgres
 
+    # Codigo de seguimiento de cada lote para el cliente (portal de WEB01). Es
+    # aleatorio para que no se puedan adivinar los lotes de otros clientes, como
+    # pasaria con el codigo interno (L2026-0001, L2026-0002...). Se anade tambien
+    # a una base de datos ya creada; los lotes existentes reciben el suyo.
+    - name: Comprobar el codigo de seguimiento para los clientes
+      ansible.builtin.command: >-
+        psql -d {{ db_nombre }} -tAc
+        "SELECT count(*) FROM information_schema.columns WHERE table_name = 'lotes' AND column_name = 'codigo_cliente'"
+      become_user: postgres
+      register: hay_codigo_cliente
+      changed_when: false
+
+    - name: Codigo de seguimiento para los clientes
+      ansible.builtin.command: >-
+        psql -v ON_ERROR_STOP=1 -d {{ db_nombre }}
+        -c "SET ROLE {{ db_rol_propietario }}"
+        -c "ALTER TABLE lotes ADD COLUMN codigo_cliente uuid NOT NULL DEFAULT gen_random_uuid() UNIQUE"
+      become_user: postgres
+      when: hay_codigo_cliente.stdout == '0'
+
     # Minimo privilegio: nadie sin permiso explicito; la aplicacion lee, anade y
     # modifica, pero no borra ni cambia la estructura
     - name: Permisos

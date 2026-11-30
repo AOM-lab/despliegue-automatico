@@ -1,0 +1,86 @@
+# Comprobacion de WEB01 (fase 3). Solo lee.
+#   - FW01 redirige el 443 de su IP Externa a WEB01.
+#   - El portal responde la consulta de un lote con su codigo de seguimiento,
+#     y no publica nada mas de la plataforma.
+#   - Desde WEB01 no se llega ni a DB01 ni a los DC.
+#   - APP01 registra la consulta con la IP de quien consulta, no la de WEB01.
+# La prueba desde fuera (red Externa) se hace desde KALI.
+
+- name: FW01 - redireccion del portal
+  hosts: FW01
+  gather_facts: false
+  tasks:
+    - name: Reglas de NAT cargadas en el filtro
+      ansible.builtin.shell: pfctl -s nat | grep -F '10.10.50.10' || true
+      register: nat
+      changed_when: false
+
+    - name: Hay redireccion hacia WEB01
+      ansible.builtin.assert:
+        that: nat.stdout | length > 0
+        fail_msg: "FW01 no tiene ninguna redireccion hacia WEB01"
+        success_msg: "{{ nat.stdout_lines }}"
+
+- name: DB01 - codigo de seguimiento de un lote de ejemplo
+  hosts: DB01
+  gather_facts: false
+  become: true
+  become_user: postgres
+  tasks:
+    - name: Codigo del lote L2026-0010
+      ansible.builtin.command: >-
+        psql -d {{ db_nombre }} -tAc "SELECT codigo_cliente FROM lotes WHERE codigo = 'L2026-0010'"
+      register: codigo
+      changed_when: false
+
+- name: WEB01 - el portal por dentro
+  hosts: WEB01
+  gather_facts: false
+  vars:
+    ca: /usr/local/share/ca-certificates/{{ ca_nombre | lower }}.crt
+    url: "https://{{ portal_nombre }}"
+    codigo: "{{ hostvars['DB01'].codigo.stdout }}"
+  tasks:
+    - name: Consultas al portal (por su propio Nginx, con el nombre del portal)
+      ansible.builtin.shell: |
+        c="curl -s --cacert {{ ca }} --resolve {{ portal_nombre }}:443:127.0.0.1 -o /tmp/portal.html -w %{http_code}"
+        echo "consulta del lote: $($c '{{ url }}/consulta?codigo={{ codigo }}')"
+        grep -q 'L2026-0010' /tmp/portal.html && echo "muestra el lote: si" || echo "muestra el lote: no"
+        grep -q 'FUERA DE RANGO' /tmp/portal.html && echo "muestra el fallo de frio: si" || echo "muestra el fallo de frio: no"
+        grep -qi 'registrado' /tmp/portal.html && echo "muestra usuarios internos: si" || echo "muestra usuarios internos: no"
+        echo "codigo inventado: $($c '{{ url }}/consulta?codigo=00000000-0000-0000-0000-000000000000')"
+        echo "inicio de sesion: $($c '{{ url }}/entrar')"
+        echo "lista de lotes: $($c '{{ url }}/lote/L2026-0010')"
+        timeout 4 bash -c '</dev/tcp/{{ hostvars["DB01"].ip_lab }}/5432' 2>/dev/null && echo "DB01 5432: abierto" || echo "DB01 5432: cerrado"
+        timeout 4 bash -c '</dev/tcp/{{ hostvars["DC01"].ip_lab }}/389' 2>/dev/null && echo "DC01 389: abierto" || echo "DC01 389: cerrado"
+      register: portal
+      changed_when: false
+
+    - name: Resultado
+      ansible.builtin.assert:
+        that:
+          - "'consulta del lote: 200' in portal.stdout"
+          - "'muestra el lote: si' in portal.stdout"
+          - "'muestra el fallo de frio: si' in portal.stdout"
+          - "'muestra usuarios internos: no' in portal.stdout"
+          - "'codigo inventado: 404' in portal.stdout"
+          - "'inicio de sesion: 404' in portal.stdout"
+          - "'lista de lotes: 404' in portal.stdout"
+          - "'DB01 5432: cerrado' in portal.stdout"
+          - "'DC01 389: cerrado' in portal.stdout"
+        fail_msg: "{{ portal.stdout_lines }}"
+        success_msg: "{{ portal.stdout_lines }}"
+
+- name: APP01 - registro de la consulta
+  hosts: APP01
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Ultima consulta publica registrada
+      ansible.builtin.shell: grep '"consulta_publica"' /var/log/trazabilidad/eventos.json | tail -1
+      register: ultima
+      changed_when: false
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ ultima.stdout }}"

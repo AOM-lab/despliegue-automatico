@@ -234,7 +234,8 @@
       <Filter version="1.0.6" persisted_at="1795873011.36" description="Firewall rules (new)">
         <general/>
         <rules>
-{% for r in fw_reglas %}
+{% set web = 'WEB01' in groups['all'] %}
+{% for r in fw_reglas + (fw_reglas_web if web else []) %}
           <rule uuid="{{ r.uuid | default(('fw01-regla-' ~ r.desc) | to_uuid) }}">
             <enabled>1</enabled>
             <statetype>keep</statetype>
@@ -949,6 +950,25 @@
   <staticroutes version="1.0.1" persisted_at="1795778579.35" description="Static routes"/>
   <syslog/>
   <nat>
+{% if web %}
+{% for n in fw_dnat_web %}
+    <rule uuid="{{ ('fw01-dnat-' ~ n.desc) | to_uuid }}">
+      <protocol>{{ n.proto }}</protocol>
+      <interface>{{ n.interfaz }}</interface>
+      <ipprotocol>inet</ipprotocol>
+      <descr>{{ n.desc }}</descr>
+      <target>{{ n.destino }}</target>
+      <local-port>{{ n.puerto }}</local-port>
+      <source>
+        <any>1</any>
+      </source>
+      <destination>
+        <network>{{ n.interfaz }}ip</network>
+        <port>{{ n.puerto }}</port>
+      </destination>
+    </rule>
+{% endfor %}
+{% endif %}
     <outbound>
       <mode>automatic</mode>
     </outbound>

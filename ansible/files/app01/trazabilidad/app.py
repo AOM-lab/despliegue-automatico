@@ -6,6 +6,8 @@ y los permisos salen de sus grupos de Active Directory:
   - todos los grupos de departamento (G_*) pueden consultar;
   - los de ROLES_ESCRITURA (por defecto G_Operaciones) ademas registran
     lecturas de temperatura y envios.
+Los clientes, sin cuenta, solo pueden consultar su lote con el codigo de
+seguimiento que se les da (/consulta). Es lo unico que publica WEB01 en internet.
 
 Configuracion por variables de entorno (/etc/trazabilidad/app.env).
 """
@@ -15,6 +17,7 @@ import os
 import re
 import secrets
 import ssl
+import uuid
 from datetime import timedelta
 from functools import wraps
 
@@ -139,6 +142,9 @@ def csrf():
 
 @app.context_processor
 def plantillas():
+    # La consulta publica no usa formularios POST ni sesion: no se crea cookie
+    if request.endpoint == "consulta_publica":
+        return {"csrf": ""}
     if "csrf" not in session:
         session["csrf"] = secrets.token_urlsafe(32)
     return {"csrf": session["csrf"]}
@@ -203,7 +209,7 @@ def lotes():
 @requiere_sesion()
 def lote(codigo):
     datos = consulta("""
-        SELECT l.id, l.codigo, l.producto, l.fecha_produccion, c.nombre AS cliente, c.localidad
+        SELECT l.id, l.codigo, l.codigo_cliente, l.producto, l.fecha_produccion, c.nombre AS cliente, c.localidad
         FROM lotes l JOIN clientes c ON c.id = l.cliente_id WHERE l.codigo = %s""", (codigo,), una=True)
     if not datos:
         abort(404)
@@ -274,6 +280,41 @@ def registrar_envio():
     evento("registro_envio", lote=codigo, destino=destino)
     flash("Envio registrado.")
     return redirect(url_for("lote", codigo=codigo))
+
+
+# --- Consulta publica para los clientes (la publica WEB01) ---
+# Solo lectura, sin sesion y con el codigo de seguimiento aleatorio del lote.
+# No muestra quien registro cada dato ni el resto de lotes.
+@app.route("/consulta")
+def consulta_publica():
+    codigo = request.args.get("codigo", "").strip()
+    if not codigo:
+        return render_template("consulta.html", lote=None, codigo="")
+    try:
+        codigo = str(uuid.UUID(codigo))
+    except ValueError:
+        evento("consulta_publica", encontrado=False)
+        return render_template("consulta.html", lote=None, codigo=codigo, error=True), 404
+    datos = consulta("""
+        SELECT l.id, l.codigo, l.producto, l.fecha_produccion
+        FROM lotes l WHERE l.codigo_cliente = %s""", (codigo,), una=True)
+    if not datos:
+        evento("consulta_publica", encontrado=False)
+        return render_template("consulta.html", lote=None, codigo=codigo, error=True), 404
+    estancias = consulta("""
+        SELECT ca.temp_min, ca.temp_max, e.entrada, e.salida,
+               min(r.temperatura) AS minima, max(r.temperatura) AS maxima,
+               count(*) FILTER (WHERE r.temperatura < ca.temp_min OR r.temperatura > ca.temp_max) AS fuera
+        FROM estancias e
+        JOIN camaras ca ON ca.id = e.camara_id
+        LEFT JOIN lecturas r ON r.camara_id = ca.id AND r.momento BETWEEN e.entrada AND coalesce(e.salida, now())
+        WHERE e.lote_id = %s
+        GROUP BY ca.temp_min, ca.temp_max, e.entrada, e.salida
+        ORDER BY e.entrada""", (datos["id"],))
+    envios = consulta("""SELECT destino, transportista, fecha FROM envios
+                         WHERE lote_id = %s ORDER BY fecha""", (datos["id"],))
+    evento("consulta_publica", encontrado=True, lote=datos["codigo"])
+    return render_template("consulta.html", lote=datos, estancias=estancias, envios=envios, codigo=codigo)
 
 
 @app.errorhandler(403)

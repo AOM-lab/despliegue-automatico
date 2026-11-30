@@ -2,6 +2,7 @@
 {% block contenido %}
 <h1>Lote {{ lote.codigo }}</h1>
 <p>{{ lote.producto }} de {{ lote.cliente }} ({{ lote.localidad }}), producido el {{ lote.fecha_produccion }}.</p>
+<p>Codigo de seguimiento para el cliente (portal): <code>{{ lote.codigo_cliente }}</code></p>
 
 <h2>Donde ha estado</h2>
 <table>

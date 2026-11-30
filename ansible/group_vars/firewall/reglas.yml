@@ -81,6 +81,20 @@ fw_reglas:
   - { interfaz: opt4, proto: UDP,     origen: 10.10.40.10, destino: "(self)",    puerto: "123", desc: "BKP01 toma la hora de FW01" }
   - { interfaz: opt4, proto: TCP,     origen: 10.10.40.10, destino: redes_lab, destino_no: true, puerto: web, desc: "BKP01 a internet (actualizaciones)" }
 
+# --- Fase 3 (opcional): solo se aplican si la maquina existe (esta en el inventario) ---
+# WEB01 (DMZ): publica la consulta de lotes. Desde internet solo llega al 443 de
+# WEB01, y WEB01 solo llega al 443 de APP01. Ni DB01 ni los DC.
+fw_reglas_web:
+  - { interfaz: opt6, proto: TCP,     origen: any,         destino: 10.10.50.10, puerto: "443", desc: "Internet al portal de clientes (WEB01)" }
+  - { interfaz: opt5, proto: TCP,     origen: 10.10.50.10, destino: 10.10.10.40, puerto: "443", desc: "WEB01 pasa las consultas a APP01" }
+  - { interfaz: opt5, proto: TCP/UDP, origen: 10.10.50.10, destino: "(self)",    puerto: "53",  desc: "WEB01 resuelve nombres con FW01" }
+  - { interfaz: opt5, proto: UDP,     origen: 10.10.50.10, destino: "(self)",    puerto: "123", desc: "WEB01 toma la hora de FW01" }
+  - { interfaz: opt5, proto: TCP,     origen: 10.10.50.10, destino: redes_lab, destino_no: true, puerto: web, desc: "WEB01 a internet (actualizaciones)" }
+# Destination NAT (antes "port forward"): el 443 de la IP de FW01 en la red
+# Externa va a WEB01. La regla de paso es la primera de fw_reglas_web.
+fw_dnat_web:
+  - { interfaz: opt6, proto: tcp, puerto: "443", destino: 10.10.50.10, desc: "Portal de clientes a WEB01" }
+
 # Relay DHCP: FW01 reenvia a los DC las peticiones de DHCP de estas redes
 fw_dhcrelay:
   - { interfaz: opt2, nombre: "DC01 y DC02", servidores: [10.10.10.10, 10.10.10.11] }
