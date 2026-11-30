@@ -1,0 +1,63 @@
+# Fase 2, BKP01: servidor de copias, fuera del dominio.
+#   1. DC01: nombre de BKP01 en el DNS.
+#   2. BKP01: red de Copias, DNS de los DC, hora de FW01 y disco de datos.
+# Las copias (zona de entrada, almacen y tareas) van en copias.yml.
+# Requisitos: reglas de FW01 aplicadas (fw01-config.yml).
+
+- name: DC01 - nombre de BKP01 en el DNS
+  hosts: DC01
+  gather_facts: false
+  tasks:
+    - name: Registro A de BKP01
+      ansible.windows.win_dns_record:
+        name: bkp01
+        zone: "{{ dominio_dns }}"
+        type: A
+        value: "{{ hostvars['BKP01'].ip_lab }}"
+        state: present
+
+- name: BKP01 - sistema
+  hosts: BKP01
+  gather_facts: false
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop
+  vars:
+    dns_dc: "{{ groups['dominio'] | map('extract', hostvars, 'ip_lab') | list }}"
+  tasks:
+    - name: Red del lab
+      ansible.builtin.import_tasks: tareas/red-lab-windows.yml
+
+    # BKP01 no esta en el dominio, pero resuelve los nombres con los DC
+    - name: DNS de los DC en la tarjeta LAB
+      ansible.windows.win_dns_client:
+        adapter_names: LAB
+        dns_servers: "{{ dns_dc }}"
+
+    - name: Sufijo DNS del dominio
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $actual = (Get-DnsClientGlobalSetting).SuffixSearchList
+          if ($actual -notcontains '{{ dominio_dns }}') {
+              Set-DnsClientGlobalSetting -SuffixSearchList @('{{ dominio_dns }}')
+              $Ansible.Changed = $true
+          }
+
+    # Fuera del dominio, Windows toma la hora de time.windows.com: se cambia por FW01
+    - name: Hora de FW01
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $par = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters').NtpServer
+          if ($par -ne '{{ gw_lab }},0x8') {
+              w32tm /config /manualpeerlist:'{{ gw_lab }},0x8' /syncfromflags:manual /update | Out-Null
+              Restart-Service W32Time
+              $Ansible.Changed = $true
+          }
+
+    - name: Disco de las copias
+      ansible.builtin.include_tasks: tareas/disco-datos-windows.yml
+      vars:
+        disco_letra: "{{ copias_entrada[0] }}"
+        disco_etiqueta: Copias

@@ -1,0 +1,181 @@
+# Primera copia y pruebas de restauracion. Lanza ya las tareas de copia (sin
+# esperar a la noche) y comprueba que lo guardado se puede recuperar:
+#   - FS01: un archivo de prueba creado antes de la copia, leido desde la
+#     imagen guardada en el almacen de BKP01, con el mismo hash.
+#   - DC01 y CA01: la base de datos de AD (ntds.dit) y la de la CA estan en
+#     sus imagenes.
+#   - DB01: la ultima copia se restaura en una base de datos de prueba, se
+#     cuentan las filas y se borra.
+# Las imagenes se montan en BKP01 en solo lectura.
+
+- name: FS01 - archivo de prueba
+  hosts: FS01
+  gather_facts: false
+  tasks:
+    - name: Archivo con contenido unico
+      ansible.windows.win_powershell:
+        script: |
+          $f = 'D:\Departamentos\Comercial\prueba-copia.txt'
+          Set-Content $f "Prueba de copia $(Get-Date -Format o) $([guid]::NewGuid())"
+          (Get-FileHash $f -Algorithm SHA256).Hash
+      register: prueba
+
+- name: Windows - copia ahora
+  hosts: "dominio:CA01:FS01"
+  gather_facts: false
+  tasks:
+    # De una en una, como de noche (escalonadas)
+    - name: Lanzar la tarea de copia y esperar (puede tardar)
+      throttle: 1
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          $inicio = Get-Date
+          Start-ScheduledTask -TaskName 'LAB - Copia de seguridad'
+          Start-Sleep -Seconds 15
+          $limite = (Get-Date).AddMinutes(90)
+          while ((Get-ScheduledTask -TaskName 'LAB - Copia de seguridad').State -eq 'Running') {
+              if ((Get-Date) -gt $limite) { throw 'La copia lleva mas de 90 minutos' }
+              Start-Sleep -Seconds 20
+          }
+          # Registro de Copias de seguridad de Windows Server: 4 = copia correcta
+          $ev = Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Backup'; StartTime = $inicio } -ErrorAction SilentlyContinue |
+              Sort-Object TimeCreated | Select-Object -Last 1
+          [pscustomobject]@{
+              Tarea  = (Get-ScheduledTaskInfo -TaskName 'LAB - Copia de seguridad').LastTaskResult
+              Evento = if ($ev) { "$($ev.Id): $(($ev.Message -split "`n")[0])" } else { 'sin eventos' }
+          }
+      register: copia
+      failed_when: copia.output[0].Tarea != 0
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ copia.output[0] }}"
+
+- name: BKP01 - base de datos, almacen y restauraciones
+  hosts: BKP01
+  gather_facts: false
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop
+  tasks:
+    - name: Lanzar la copia de la base de datos y el almacen
+      ansible.windows.win_powershell:
+        script: |
+          foreach ($t in 'LAB - Copia de la base de datos', 'LAB - Guardar las copias de los Windows') {
+              Start-ScheduledTask -TaskName $t
+              Start-Sleep -Seconds 5
+              $limite = (Get-Date).AddMinutes(60)
+              while ((Get-ScheduledTask -TaskName $t).State -eq 'Running') {
+                  if ((Get-Date) -gt $limite) { throw "$t lleva mas de 60 minutos" }
+                  Start-Sleep -Seconds 10
+              }
+          }
+          $d = Get-DedupVolume -Volume '{{ copias_entrada[0] }}:'
+          [pscustomobject]@{
+              Almacen = Get-ChildItem '{{ copias_almacen }}' -Recurse -Directory -Depth 1 | ForEach-Object { $_.FullName }
+              Ultima_copia_BD = (Get-ChildItem '{{ copias_almacen }}\DB01\*.dump' | Sort-Object LastWriteTime | Select-Object -Last 1 |
+                  ForEach-Object { '{0} ({1:N2} MB)' -f $_.Name, ($_.Length / 1MB) })
+              Deduplicacion = '{0:N1} GB ahorrados ({1} %)' -f ($d.SavedSpace / 1GB), $d.SavingsRate
+              Eventos = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'LAB-Copias' } -MaxEvents 8 |
+                  ForEach-Object { "$($_.Id) $($_.LevelDisplayName): $($_.Message)" }
+          }
+      register: almacen
+
+    - name: Resultado del almacen
+      ansible.builtin.debug:
+        msg: "{{ almacen.output[0] }}"
+
+    # Monta en solo lectura las imagenes (VHDX) de la ultima copia de cada
+    # equipo y busca en ellas lo que tiene que estar
+    - name: Restauracion de archivos desde las imagenes del almacen
+      ansible.windows.win_powershell:
+        script: |
+          $buscar = @{
+              FS01 = 'Departamentos\Comercial\prueba-copia.txt'
+              DC01 = 'Windows\NTDS\ntds.dit'
+              CA01 = 'Windows\System32\CertLog\{{ ca_nombre }}.edb'
+          }
+          $resultado = [ordered]@{}
+          foreach ($eq in $buscar.Keys) {
+              $ultima = Get-ChildItem "{{ copias_almacen }}\Windows\$eq" -Directory | Sort-Object Name | Select-Object -Last 1
+              $encontrado = $null
+              foreach ($vhdx in Get-ChildItem $ultima.FullName -Recurse -Filter *.vhdx) {
+                  $img = Mount-DiskImage -ImagePath $vhdx.FullName -Access ReadOnly -PassThru
+                  try {
+                      Start-Sleep -Seconds 3
+                      $part = $img | Get-Disk | Get-Partition | Where-Object { $_.Size -gt 1GB }
+                      foreach ($p in $part) {
+                          if (-not $p.DriveLetter) { $p | Add-PartitionAccessPath -AssignDriveLetter -ErrorAction SilentlyContinue; $p = $p | Get-Partition }
+                          if (-not $p.DriveLetter) { continue }
+                          $ruta = "$($p.DriveLetter):\$($buscar[$eq])"
+                          if (Test-Path $ruta) {
+                              $f = Get-Item $ruta
+                              $encontrado = '{0} ({1:N1} MB) en la copia {2}' -f $buscar[$eq], ($f.Length / 1MB), $ultima.Name
+                              if ($eq -eq 'FS01') { $encontrado += ' | hash ' + (Get-FileHash $ruta -Algorithm SHA256).Hash }
+                          }
+                      }
+                  }
+                  finally { Dismount-DiskImage -ImagePath $vhdx.FullName | Out-Null }
+                  if ($encontrado) { break }
+              }
+              $resultado[$eq] = if ($encontrado) { $encontrado } else { 'NO ENCONTRADO' }
+          }
+          [pscustomobject]$resultado
+      register: restauracion
+
+    - name: Resultado de la restauracion
+      ansible.builtin.debug:
+        msg:
+          restaurado: "{{ restauracion.output[0] }}"
+          hash_original_FS01: "{{ hostvars['FS01'].prueba.output[0] }}"
+          coincide: "{{ hostvars['FS01'].prueba.output[0] in restauracion.output[0].FS01 }}"
+
+    - name: Traer la ultima copia de la base de datos a ANS01 (para la prueba)
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          (Get-ChildItem '{{ copias_almacen }}\DB01\*.dump' | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+      register: dump
+
+    - name: Hay una copia de la base de datos en el almacen
+      ansible.builtin.assert:
+        that: dump.output[0] | default('', true) | length > 0
+        fail_msg: "No hay ninguna copia de DB01 en el almacen: mira los eventos 1012 de LAB-Copias (arriba)"
+        quiet: true
+
+    - name: Copia de la base de datos
+      ansible.builtin.fetch:
+        src: "{{ dump.output[0] }}"
+        dest: /tmp/trazabilidad-prueba.dump
+        flat: true
+
+- name: DB01 - restaurar la copia en una base de datos de prueba
+  hosts: DB01
+  gather_facts: false
+  tasks:
+    - name: Subir la copia
+      ansible.builtin.copy:
+        src: /tmp/trazabilidad-prueba.dump
+        dest: /var/lib/postgresql/trazabilidad-prueba.dump
+        owner: postgres
+        mode: "0600"
+
+    - name: Restaurar, contar y borrar
+      ansible.builtin.shell: |
+        set -e
+        dropdb --if-exists trazabilidad_prueba
+        createdb trazabilidad_prueba
+        pg_restore --no-owner -d trazabilidad_prueba /var/lib/postgresql/trazabilidad-prueba.dump
+        for t in lotes envios lecturas; do
+          echo "$t: copia=$(psql -d trazabilidad_prueba -tAc "SELECT count(*) FROM $t") actual=$(psql -d {{ db_nombre }} -tAc "SELECT count(*) FROM $t")"
+        done
+        dropdb trazabilidad_prueba
+        rm -f /var/lib/postgresql/trazabilidad-prueba.dump
+      become_user: postgres
+      register: restaurada
+      changed_when: false
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ restaurada.stdout_lines }}"

@@ -17,6 +17,8 @@ fw_alias:
   - { nombre: admin_ans01, tipo: port,    contenido: [22, 5985, 5986],           desc: "SSH y WinRM" }
   - { nombre: web,         tipo: port,    contenido: [80, 443],                  desc: "Navegar" }
   - { nombre: wazuh,       tipo: port,    contenido: [1514, 1515],               desc: "Eventos y registro de agentes de Wazuh" }
+  # Copias (fase 2)
+  - { nombre: copia_win,   tipo: host, contenido: [10.10.10.10, 10.10.10.11, 10.10.10.15, 10.10.10.20], desc: "Windows con copia: DC01, DC02, CA01 y FS01" }
 
 fw_reglas:
   # --- GESTION: administracion del propio FW01 (sustituye al anti-lockout) ---
@@ -68,6 +70,16 @@ fw_reglas:
   - { interfaz: opt2, proto: TCP, origen: opt2, destino: 10.10.30.20, puerto: wazuh, desc: "TRABAJADORES a MON01 (Wazuh)" }
   - { interfaz: opt4, proto: TCP, origen: opt4, destino: 10.10.30.20, puerto: wazuh, desc: "COPIAS a MON01 (Wazuh)" }
   - { interfaz: opt5, proto: TCP, origen: opt5, destino: 10.10.30.20, puerto: wazuh, desc: "DMZ a MON01 (Wazuh)" }
+
+  # --- COPIAS (fase 2) ---
+  # Los Windows dejan su copia en la zona de entrada de BKP01 (SMB cifrado, una
+  # cuenta por equipo). La base de datos la va a buscar BKP01 a DB01 por SSH.
+  # Las copias guardadas (almacen) no estan compartidas: solo las ve BKP01.
+  - { interfaz: opt1, proto: TCP,     origen: copia_win,   destino: 10.10.40.10, puerto: "445", desc: "Windows dejan su copia en BKP01 (zona de entrada)" }
+  - { interfaz: opt4, proto: TCP,     origen: 10.10.40.10, destino: 10.10.10.30, puerto: "22",  desc: "BKP01 trae la copia de la base de datos de DB01" }
+  - { interfaz: opt4, proto: TCP/UDP, origen: 10.10.40.10, destino: dcs,         puerto: "53",  desc: "BKP01 resuelve nombres con los DC" }
+  - { interfaz: opt4, proto: UDP,     origen: 10.10.40.10, destino: "(self)",    puerto: "123", desc: "BKP01 toma la hora de FW01" }
+  - { interfaz: opt4, proto: TCP,     origen: 10.10.40.10, destino: redes_lab, destino_no: true, puerto: web, desc: "BKP01 a internet (actualizaciones)" }
 
 # Relay DHCP: FW01 reenvia a los DC las peticiones de DHCP de estas redes
 fw_dhcrelay:

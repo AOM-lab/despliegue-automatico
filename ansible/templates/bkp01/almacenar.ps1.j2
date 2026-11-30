@@ -1,0 +1,39 @@
+# Ansible (copias.yml). Lo ejecuta BKP01 como SYSTEM cada noche, despues de las
+# copias de los Windows.
+# Guarda en el almacen (no compartido) la copia de cada Windows que haya
+# llegado a la zona de entrada en las ultimas 20 horas, con la fecha de hoy;
+# borra las de mas de {{ copias_dias_windows }} dias y deduplica el disco.
+# Cada resultado queda en el registro de aplicaciones (origen LAB-Copias), que
+# recoge Wazuh: 1000 correcto, 1001 aviso (no llego copia), 1002 error.
+$ErrorActionPreference = 'Stop'
+$hoy = Get-Date -Format 'yyyy-MM-dd'
+function Evento($id, $tipo, $texto) {
+    Write-EventLog -LogName Application -Source 'LAB-Copias' -EventId $id -EntryType $tipo -Message $texto
+}
+try {
+    foreach ($eq in @({% for w in copias_windows %}'{{ w.equipo }}'{{ ', ' if not loop.last }}{% endfor %})) {
+        $origen = "{{ copias_entrada }}\$eq\WindowsImageBackup"
+        $reciente = Get-ChildItem $origen -Recurse -File -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if (-not $reciente -or $reciente.LastWriteTime -lt (Get-Date).AddHours(-20)) {
+            Evento 1001 Warning "Copia de ${eq}: no ha llegado ninguna copia nueva a la zona de entrada"
+            continue
+        }
+        $destino = "{{ copias_almacen }}\Windows\$eq\$hoy"
+        robocopy $origen $destino /MIR /R:2 /W:5 /NP /NFL /NDL /NJH /NJS | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw "robocopy de $eq termino con el codigo $LASTEXITCODE" }
+        Evento 1000 Information "Copia de ${eq} guardada en $destino"
+    }
+    # Retencion: por la fecha del nombre de cada carpeta
+    $limite = (Get-Date).Date.AddDays(-{{ copias_dias_windows }})
+    Get-ChildItem "{{ copias_almacen }}\Windows\*" -Directory | Get-ChildItem -Directory |
+        Where-Object { [datetime]::ParseExact($_.Name, 'yyyy-MM-dd', $null) -lt $limite } |
+        Remove-Item -Recurse -Force
+    # Las copias de los Windows se parecen mucho entre dias: la deduplicacion
+    # guarda una sola vez lo que se repite
+    Start-DedupJob -Volume '{{ copias_entrada[0] }}:' -Type Optimization -Wait | Out-Null
+}
+catch {
+    Evento 1002 Error "Error al guardar las copias de los Windows: $($_.Exception.Message)"
+    exit 1
+}

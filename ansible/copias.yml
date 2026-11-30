@@ -1,0 +1,281 @@
+# Fase 2: copias de seguridad (ver group_vars/all/copias.yml).
+#   1. BKP01: zona de entrada (una cuenta, una carpeta y un recurso compartido
+#      por equipo, SMB cifrado), almacen (no compartido), deduplicacion y
+#      clave SSH.
+#   2. DB01: usuario "copias" que solo puede ejecutar pg_dump, con un rol de
+#      PostgreSQL de solo lectura.
+#   3. BKP01: scripts y tareas programadas (base de datos cada 4 horas y
+#      almacen cada noche).
+#   4. DC01, DC02, CA01 y FS01: Copias de seguridad de Windows Server y su
+#      tarea programada.
+# Requisitos: BKP01 (bkp01.yml), DB01 (db01.yml) y reglas de FW01.
+
+- name: BKP01 - zona de entrada, almacen y clave SSH
+  hosts: BKP01
+  gather_facts: false
+  module_defaults:
+    ansible.windows.win_powershell:
+      error_action: stop
+  vars:
+    equipos: "{{ copias_windows | map(attribute='equipo') | list }}"
+    barra: '\'
+    carpetas_protegidas: ["{{ copias_entrada }}", "{{ copias_almacen }}", "{{ copias_scripts }}"]
+  tasks:
+    - name: Deduplicacion de datos
+      ansible.windows.win_feature:
+        name: FS-Data-Deduplication
+        state: present
+
+    - name: Una cuenta local por equipo (solo para dejar su copia)
+      ansible.windows.win_user:
+        name: "copia_{{ item | lower }}"
+        fullname: "Copia {{ item }}"
+        password: "{{ copias_password }}"
+        password_never_expires: true
+        user_cannot_change_password: true
+        description: "Copia de {{ item }}: solo escribe en {{ copias_entrada }}\\{{ item }} (Ansible)"
+        state: present
+      loop: "{{ equipos }}"
+
+    - name: Carpetas
+      ansible.windows.win_file:
+        path: "{{ item }}"
+        state: directory
+      loop: "{{ carpetas_protegidas
+                + ([copias_almacen] | product(['Windows', 'DB01']) | map('join', barra) | list)
+                + ([copias_entrada] | product(equipos) | map('join', barra) | list) }}"
+
+    # Primero los permisos y despues se corta la herencia del disco (que da
+    # lectura y escritura a Users)
+    - name: Solo administradores y SYSTEM en la zona de entrada, el almacen y los scripts
+      ansible.windows.win_acl:
+        path: "{{ item.0 }}"
+        user: "{{ item.1 }}"
+        rights: FullControl
+        type: allow
+        state: present
+        inherit: "ContainerInherit, ObjectInherit"
+        propagation: None
+      loop: "{{ carpetas_protegidas | product(['BUILTIN\\Administrators', 'NT AUTHORITY\\SYSTEM']) | list }}"
+
+    - name: Sin herencia del disco
+      ansible.windows.win_acl_inheritance:
+        path: "{{ item }}"
+        state: absent
+        reorganize: false
+      loop: "{{ carpetas_protegidas }}"
+
+    # Control total y no Modificar: wbadmin cambia los permisos de la carpeta
+    # de la copia (WindowsImageBackup\<equipo>), y con Modificar falla con
+    # "The user does not have write permission to the remote shared folder".
+    - name: Cada cuenta, solo en la carpeta de su equipo
+      ansible.windows.win_acl:
+        path: "{{ copias_entrada }}\\{{ item }}"
+        user: "copia_{{ item | lower }}"
+        rights: FullControl
+        type: allow
+        state: present
+        inherit: "ContainerInherit, ObjectInherit"
+        propagation: None
+      loop: "{{ equipos }}"
+
+    # Un recurso por equipo con la raiz en su carpeta: wbadmin comprueba el
+    # permiso en la raiz del recurso, no en la subcarpeta de destino. Cada
+    # cuenta solo ve el suyo.
+    - name: Recurso compartido de cada equipo (SMB cifrado)
+      ansible.windows.win_share:
+        name: "{{ copias_recurso_prefijo }}{{ item }}"
+        path: "{{ copias_entrada }}\\{{ item }}"
+        description: "Copias de seguridad de {{ item }}"
+        full: "Administrators,copia_{{ item | lower }}"
+        encrypt: true
+        state: present
+      loop: "{{ equipos }}"
+
+    - name: Deduplicacion del disco de las copias
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $v = Get-DedupVolume -Volume '{{ copias_entrada[0] }}:' -ErrorAction SilentlyContinue
+          if (-not $v) { Enable-DedupVolume -Volume '{{ copias_entrada[0] }}:' -UsageType Default | Out-Null; $Ansible.Changed = $true }
+          # La zona de entrada no: cada equipo borra su copia anterior antes de
+          # copiar, asi que solo se deduplica el almacen
+          if (-not ((Get-DedupVolume -Volume '{{ copias_entrada[0] }}:').ExcludeFolder | Where-Object { "$_".TrimEnd('\') -like '*\{{ copias_entrada | win_basename }}' })) {
+              Set-DedupVolume -Volume '{{ copias_entrada[0] }}:' -ExcludeFolder '{{ copias_entrada }}'
+              $Ansible.Changed = $true
+          }
+          if ((Get-DedupVolume -Volume '{{ copias_entrada[0] }}:').MinimumFileAgeDays -ne 0) {
+              Set-DedupVolume -Volume '{{ copias_entrada[0] }}:' -MinimumFileAgeDays 0
+              $Ansible.Changed = $true
+          }
+
+    - name: Origen de eventos LAB-Copias (registro de aplicaciones)
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          if (-not [Diagnostics.EventLog]::SourceExists('LAB-Copias')) {
+              New-EventLog -LogName Application -Source 'LAB-Copias'
+              $Ansible.Changed = $true
+          }
+
+    - name: Cliente SSH de Windows
+      ansible.windows.win_stat:
+        path: C:\Windows\System32\OpenSSH\ssh.exe
+      register: ssh_cliente
+      failed_when: not ssh_cliente.stat.exists
+
+    # La clave privada no sale de BKP01
+    - name: Clave SSH de BKP01 para DB01
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $clave = '{{ copias_scripts }}\clave_db01'
+          if (-not (Test-Path $clave)) {
+              & "$env:SystemRoot\System32\OpenSSH\ssh-keygen.exe" -q -t ed25519 -N '""' -C 'BKP01 copias' -f $clave
+              if ($LASTEXITCODE -ne 0) { throw "ssh-keygen fallo ($LASTEXITCODE)" }
+              $Ansible.Changed = $true
+          }
+          # OpenSSH para Windows solo usa la clave si su propietario es SYSTEM,
+          # Administradores o el usuario que la usa, y si solo ellos tienen
+          # permiso. ssh-keygen la crea con la cuenta de Ansible de propietaria
+          # y con permiso para ella; la tarea la usa como SYSTEM.
+          $antes = (Get-Acl $clave).Sddl
+          icacls $clave /setowner '*S-1-5-18' | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "icacls /setowner fallo ($LASTEXITCODE)" }
+          icacls $clave /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "icacls /grant fallo ($LASTEXITCODE)" }
+          $sobran = (Get-Acl $clave).Access | Where-Object {
+              $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -notin 'S-1-5-18', 'S-1-5-32-544' }
+          foreach ($r in $sobran) { icacls $clave /remove:g "$($r.IdentityReference.Value)" | Out-Null }
+          if ((Get-Acl $clave).Sddl -ne $antes) { $Ansible.Changed = $true }
+          (Get-Content "$clave.pub" -Raw).Trim()
+      register: clave_bkp01
+
+- name: DB01 - usuario de copias (solo pg_dump)
+  hosts: DB01
+  gather_facts: false
+  tasks:
+    - name: Usuario de sistema {{ copias_bd_usuario }}
+      ansible.builtin.user:
+        name: "{{ copias_bd_usuario }}"
+        system: true
+        shell: /bin/sh
+        home: /var/lib/{{ copias_bd_usuario }}
+        create_home: true
+
+    # restrict: sin terminal ni reenvios; command: haga lo que pida, solo pg_dump
+    - name: Clave de BKP01 con la orden forzada
+      ansible.posix.authorized_key:
+        user: "{{ copias_bd_usuario }}"
+        key: "{{ hostvars['BKP01'].clave_bkp01.output[0] }}"
+        key_options: 'restrict,command="pg_dump -Fc {{ db_nombre }}"'
+        exclusive: true
+
+    - name: Rol de PostgreSQL {{ copias_bd_usuario }} (entra por peer, sin contrasena)
+      community.postgresql.postgresql_user:
+        name: "{{ copias_bd_usuario }}"
+        role_attr_flags: LOGIN
+      become_user: postgres
+
+    - name: Solo lectura de todos los datos
+      community.postgresql.postgresql_membership:
+        groups: [pg_read_all_data]
+        target_roles: ["{{ copias_bd_usuario }}"]
+        state: present
+      become_user: postgres
+
+    - name: Permiso para conectarse a {{ db_nombre }}
+      ansible.builtin.command: psql -c "GRANT CONNECT ON DATABASE {{ db_nombre }} TO {{ copias_bd_usuario }}"
+      become_user: postgres
+      changed_when: false
+
+    - name: Clave publica de DB01 (para que BKP01 compruebe a quien se conecta)
+      ansible.builtin.slurp:
+        src: /etc/ssh/ssh_host_ed25519_key.pub
+      register: clave_host_db01
+
+- name: BKP01 - scripts y tareas programadas
+  hosts: BKP01
+  gather_facts: false
+  tasks:
+    - name: DB01 como host conocido
+      ansible.windows.win_copy:
+        dest: "{{ copias_scripts }}\\known_hosts"
+        content: "{{ db_servidor }} {{ (hostvars['DB01'].clave_host_db01.content | b64decode).split()[0:2] | join(' ') }}\n"
+
+    - name: Scripts de las copias
+      ansible.windows.win_template:
+        src: "templates/bkp01/{{ item }}.j2"
+        dest: "{{ copias_scripts }}\\{{ item }}"
+      loop: [almacenar.ps1, copia-bd.ps1]
+
+    - name: Tareas programadas de BKP01
+      community.windows.win_scheduled_task:
+        name: "{{ item.nombre }}"
+        description: "{{ item.desc }} (Ansible)"
+        actions:
+          - path: powershell.exe
+            arguments: "-NoProfile -ExecutionPolicy Bypass -File {{ copias_scripts }}\\{{ item.script }}"
+        triggers: ["{{ item.disparador }}"]
+        username: SYSTEM
+        run_level: highest
+        state: present
+      loop:
+        - nombre: LAB - Copia de la base de datos
+          desc: "Trae la base de datos de DB01 cada {{ copias_bd_cada_horas }} horas"
+          script: copia-bd.ps1
+          disparador: { type: daily, start_boundary: "2026-01-01T00:15:00", repetition: { interval: "PT{{ copias_bd_cada_horas }}H", duration: P1D } }
+        - nombre: LAB - Guardar las copias de los Windows
+          desc: "Pasa las copias de la zona de entrada al almacen"
+          script: almacenar.ps1
+          disparador: { type: daily, start_boundary: "2026-01-01T01:30:00" }
+      loop_control:
+        label: "{{ item.nombre }}"
+
+- name: Windows - Copias de seguridad de Windows Server
+  # Los de copias_windows (group_vars/all/copias.yml): los DC, CA01 y FS01
+  hosts: "dominio:CA01:FS01"
+  gather_facts: false
+  vars:
+    copia: "{{ copias_windows | selectattr('equipo', 'equalto', inventory_hostname) | first }}"
+  tasks:
+    - name: Caracteristica Copias de seguridad de Windows Server
+      ansible.windows.win_feature:
+        name: Windows-Server-Backup
+        state: present
+
+    # El script lleva la contrasena de la cuenta de BKP01: carpeta solo para
+    # administradores y SYSTEM
+    - name: Carpeta del script de la copia (solo administradores y SYSTEM)
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          $Ansible.Changed = $false
+          $d = '{{ copias_scripts }}'
+          if (-not (Test-Path $d)) { New-Item -ItemType Directory $d | Out-Null; $Ansible.Changed = $true }
+          $antes = (Get-Acl $d).Sddl
+          icacls $d /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "icacls fallo ($LASTEXITCODE)" }
+          if ((Get-Acl $d).Sddl -ne $antes) { $Ansible.Changed = $true }
+
+    # Volumenes criticos (recuperacion completa del equipo) y estado del
+    # sistema (en los DC, Active Directory y SYSVOL; en CA01, la base de datos
+    # de la CA). Copia completa de VSS.
+    - name: Script de la copia
+      ansible.windows.win_template:
+        src: templates/windows/copia-windows.ps1.j2
+        dest: "{{ copias_scripts }}\\copia.ps1"
+
+    - name: Tarea programada de la copia ({{ copia.hora }})
+      community.windows.win_scheduled_task:
+        name: LAB - Copia de seguridad
+        description: "Copia del equipo a {{ copias_servidor }} (Ansible)"
+        actions:
+          - path: powershell.exe
+            arguments: -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {{ copias_scripts }}\copia.ps1
+        triggers:
+          - type: daily
+            start_boundary: "2026-01-01T{{ copia.hora }}:00"
+        username: SYSTEM
+        run_level: highest
+        state: present

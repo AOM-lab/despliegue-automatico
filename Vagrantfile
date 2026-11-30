@@ -114,6 +114,9 @@ Vagrant.configure("2") do |config|
     # Fase 2
     "CA01"  => { box: "aom/windows-server-2022", memoria: 2048, red: "LAB-Servidores",   mac: "00155D0A0A0F" },  # 10.10.10.15
     "FS01"  => { box: "aom/windows-server-2022", memoria: 3072, red: "LAB-Servidores",   mac: "00155D0A0A14", disco: 20 },  # 10.10.10.20
+    # BKP01: servidor de copias (fuera del dominio). Disco de datos dinamico
+    # para la zona de entrada y el almacen (con deduplicacion)
+    "BKP01" => { box: "aom/windows-server-2022", memoria: 4096, red: "LAB-Copias", mac: "00155D0A280A", disco: 300 },  # 10.10.40.10
   }.each do |nombre, d|
     config.vm.define nombre, autostart: !nombre.start_with?("PC") do |w|
       w.vm.box          = d[:box]
@@ -128,7 +131,7 @@ Vagrant.configure("2") do |config|
         h.cpus         = 2
         h.linked_clone = true
       end
-      # Disco de datos (FS01: las carpetas compartidas, fuera del disco del sistema)
+      # Disco de datos (FS01: las carpetas compartidas; BKP01: las copias)
       if d[:disco]
         w.trigger.after :up do |t|
           t.info = "Anadiendo a #{nombre} el disco de datos"

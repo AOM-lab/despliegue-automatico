@@ -1,0 +1,35 @@
+# Ansible (copias.yml). Lo ejecuta BKP01 como SYSTEM cada {{ copias_bd_cada_horas }} horas.
+# BKP01 va a buscar la base de datos: se conecta a DB01 por SSH con su clave y
+# DB01 solo le deja ejecutar pg_dump (orden forzada en authorized_keys).
+# La copia (formato personalizado de pg_dump) se guarda en el almacen y se
+# borran las de mas de {{ copias_dias_bd }} dias.
+# Registro de aplicaciones, origen LAB-Copias: 1010 correcto, 1012 error.
+$ErrorActionPreference = 'Stop'
+function Evento($id, $tipo, $texto) {
+    Write-EventLog -LogName Application -Source 'LAB-Copias' -EventId $id -EntryType $tipo -Message $texto
+}
+$archivo = "{{ copias_almacen }}\DB01\{{ db_nombre }}-$(Get-Date -Format 'yyyy-MM-dd_HHmm').dump"
+try {
+    # Start-Process pasa el archivo como salida del proceso: la copia (binaria)
+    # se escribe tal cual, sin convertirla a texto
+    $p = Start-Process -FilePath "$env:SystemRoot\System32\OpenSSH\ssh.exe" -ArgumentList @(
+            '-i', '{{ copias_scripts }}\clave_db01',
+            '-o', 'UserKnownHostsFile={{ copias_scripts }}\known_hosts',
+            '-o', 'StrictHostKeyChecking=yes', '-o', 'CheckHostIP=no', '-o', 'BatchMode=yes',
+            '{{ copias_bd_usuario }}@{{ db_servidor }}') `
+        -RedirectStandardOutput $archivo -RedirectStandardError "$archivo.err" -NoNewWindow -Wait -PassThru
+    if ($p.ExitCode -ne 0) { throw "ssh termino con el codigo $($p.ExitCode): $(Get-Content "$archivo.err" -Raw)" }
+    Remove-Item "$archivo.err" -ErrorAction SilentlyContinue
+    # Un archivo de pg_dump en formato personalizado empieza por "PGDMP"
+    $cabecera = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($archivo)[0..4])
+    if ($cabecera -ne 'PGDMP') { throw 'El archivo recibido no es una copia de pg_dump' }
+    $mb = [math]::Round((Get-Item $archivo).Length / 1MB, 2)
+    Evento 1010 Information "Copia de la base de datos de DB01 guardada en $archivo ($mb MB)"
+    Get-ChildItem "{{ copias_almacen }}\DB01\*.dump" |
+        Where-Object LastWriteTime -lt (Get-Date).AddDays(-{{ copias_dias_bd }}) | Remove-Item -Force
+}
+catch {
+    Remove-Item $archivo, "$archivo.err" -ErrorAction SilentlyContinue
+    Evento 1012 Error "Error en la copia de la base de datos de DB01: $($_.Exception.Message)"
+    exit 1
+}

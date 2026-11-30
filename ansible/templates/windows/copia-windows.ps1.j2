@@ -1,0 +1,24 @@
+# Ansible (copias.yml). Lo ejecuta {{ inventory_hostname }} como SYSTEM cada dia a las {{ copia.hora }}.
+# Copia de Seguridad de Windows Server al recurso de este equipo en BKP01.
+# Antes de copiar borra la copia anterior del recurso: BKP01 ya la ha guardado
+# con su fecha en el almacen (tarea de las 01:30), y si una copia se queda a
+# medias, wbadmin intenta reutilizarla y fallan todas las siguientes ("The
+# mounted backup volume is inaccessible").
+# Codigo de salida: el de wbadmin (0 = correcta); 2 = no conecta con BKP01;
+# 3 = no puede borrar la copia anterior.
+$destino = '\\{{ copias_servidor }}\{{ copias_recurso_prefijo }}{{ inventory_hostname }}'
+$usuario = 'BKP01\copia_{{ inventory_hostname | lower }}'
+$clave = '{{ copias_password }}'
+
+net use $destino /user:$usuario $clave | Out-Null
+if ($LASTEXITCODE -ne 0) { exit 2 }
+try {
+    if (Test-Path "$destino\WindowsImageBackup") {
+        Remove-Item "$destino\WindowsImageBackup" -Recurse -Force -ErrorAction Stop
+    }
+}
+catch { net use $destino /delete /y | Out-Null; exit 3 }
+net use $destino /delete /y | Out-Null
+
+& wbadmin.exe start backup "-backupTarget:$destino" -allCritical -systemState {% if copia.incluir %}"-include:{{ copia.incluir }}" {% endif %}-vssFull -quiet "-user:$usuario" "-password:$clave"
+exit $LASTEXITCODE
