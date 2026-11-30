@@ -1,0 +1,230 @@
+# Fase 2, APP01: plataforma de trazabilidad.
+#   - Red, hora y certificado de CA01 (como DB01).
+#   - La aplicacion (files/app01/trazabilidad): Flask con gunicorn, como
+#     servicio de systemd con su propio usuario y sin privilegios.
+#   - Nginx delante, solo HTTPS (443) con el certificado de CA01.
+#   - Los usuarios entran con su cuenta del dominio (LDAPS contra DC01 y DC02)
+#     y los permisos salen de sus grupos G_.
+# Paquetes de Ubuntu (no pip): se actualizan con el resto del sistema.
+# Requisitos: DB01 (db01.yml) y CA01 (ca01.yml).
+
+- name: DC01 - nombre de APP01 en el DNS
+  hosts: DC01
+  gather_facts: false
+  tasks:
+    - name: Registro A de APP01
+      ansible.windows.win_dns_record:
+        name: app01
+        zone: "{{ dominio_dns }}"
+        type: A
+        value: "{{ hostvars['APP01'].ip_lab }}"
+        state: present
+
+- name: APP01 - sistema y certificado
+  hosts: APP01
+  gather_facts: false
+  vars:
+    ntp_lab: "{{ groups['dominio'] | map('extract', hostvars, 'ip_lab') | list }}"
+    # Nginx lee la clave como root al arrancar
+    cert_grupo: root
+  tasks:
+    - name: Red, hora y disco
+      ansible.builtin.import_tasks: tareas/red-lab-linux.yml
+
+    - name: Aplicar la red ya
+      ansible.builtin.meta: flush_handlers
+
+    - name: Certificado de CA01
+      ansible.builtin.import_tasks: tareas/certificado-linux.yml
+
+  handlers:
+    - name: Aplicar netplan
+      ansible.builtin.command: netplan apply
+    - name: Reiniciar timesyncd
+      ansible.builtin.service:
+        name: systemd-timesyncd
+        state: restarted
+
+- name: APP01 - aplicacion y Nginx
+  hosts: APP01
+  gather_facts: false
+  vars:
+    ruta_app: /opt/trazabilidad
+    certificado: "/etc/ssl/lab/{{ inventory_hostname | lower }}"
+    ca_fichero: /usr/local/share/ca-certificates/{{ ca_nombre | lower }}.crt
+  tasks:
+    - name: Esperar a que apt este libre
+      ansible.builtin.shell: |
+        for i in $(seq 1 60); do
+          fuser /var/lib/dpkg/lock-frontend /var/lib/apt/lists/lock >/dev/null 2>&1 || exit 0
+          sleep 10
+        done
+        exit 1
+      changed_when: false
+
+    - name: Paquetes
+      ansible.builtin.apt:
+        name: [nginx, gunicorn, python3-flask, python3-ldap3, python3-psycopg2]
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Usuario de sistema de la aplicacion
+      ansible.builtin.user:
+        name: trazabilidad
+        system: true
+        shell: /usr/sbin/nologin
+        home: "{{ ruta_app }}"
+        create_home: false
+
+    - name: Codigo de la aplicacion (solo lectura para el servicio)
+      ansible.builtin.copy:
+        src: files/app01/trazabilidad/
+        dest: "{{ ruta_app }}/"
+        owner: root
+        group: root
+        mode: u=rwX,g=rX,o=rX
+      notify: Reiniciar la aplicacion
+
+    - name: Carpetas de configuracion y registro
+      ansible.builtin.file:
+        path: "{{ item.ruta }}"
+        state: directory
+        owner: "{{ item.dueno }}"
+        group: trazabilidad
+        mode: "{{ item.modo }}"
+      loop:
+        - { ruta: /etc/trazabilidad,     dueno: root,         modo: "0750" }
+        - { ruta: /var/log/trazabilidad, dueno: trazabilidad, modo: "0750" }
+
+    # Clave de las sesiones: aleatoria, se crea en APP01 y no sale de ahi
+    - name: Clave de las sesiones
+      ansible.builtin.shell: |
+        umask 027
+        openssl rand -hex 32 > /etc/trazabilidad/clave-sesiones
+        chgrp trazabilidad /etc/trazabilidad/clave-sesiones
+      args:
+        creates: /etc/trazabilidad/clave-sesiones
+
+    - name: Configuracion de la aplicacion
+      ansible.builtin.copy:
+        dest: /etc/trazabilidad/app.env
+        owner: root
+        group: trazabilidad
+        mode: "0640"
+        content: |
+          # Ansible (app01.yml)
+          SECRET_KEY_FILE=/etc/trazabilidad/clave-sesiones
+          LDAP_DOMINIO={{ dominio_dns }}
+          LDAP_BASE_DN={{ dominio_dn }}
+          LDAP_SERVIDORES={{ groups['dominio'] | map('lower') | map('regex_replace', '$', '.' ~ dominio_dns) | join(',') }}
+          CA_FICHERO={{ ca_fichero }}
+          ROLES_LECTURA_PREFIJO={{ app_prefijo_lectura }}
+          ROLES_ESCRITURA={{ app_grupos_escritura | join(',') }}
+          REGISTRO=/var/log/trazabilidad/eventos.json
+          DB_HOST={{ db_servidor }}
+          DB_NOMBRE={{ db_nombre }}
+          DB_USUARIO={{ db_rol_app }}
+          DB_CLAVE={{ db_app_password }}
+      notify: Reiniciar la aplicacion
+
+    - name: Servicio de la aplicacion (gunicorn, solo en 127.0.0.1)
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/trazabilidad.service
+        content: |
+          [Unit]
+          Description=Plataforma de trazabilidad (gunicorn)
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          User=trazabilidad
+          Group=trazabilidad
+          WorkingDirectory={{ ruta_app }}
+          EnvironmentFile=/etc/trazabilidad/app.env
+          ExecStart=/usr/bin/gunicorn --workers 2 --bind 127.0.0.1:8000 app:app
+          Restart=on-failure
+          # Endurecimiento: sin privilegios nuevos, sistema de solo lectura salvo su registro
+          NoNewPrivileges=true
+          ProtectSystem=strict
+          ProtectHome=true
+          PrivateTmp=true
+          ReadWritePaths=/var/log/trazabilidad
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Reiniciar la aplicacion
+
+    - name: Rotar el registro de eventos
+      ansible.builtin.copy:
+        dest: /etc/logrotate.d/trazabilidad
+        content: |
+          /var/log/trazabilidad/*.json {
+              weekly
+              rotate 8
+              compress
+              missingok
+              notifempty
+              copytruncate
+          }
+
+    - name: Aplicacion arrancada
+      ansible.builtin.systemd_service:
+        name: trazabilidad
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Nginx sin el sitio por defecto (no escucha en el 80)
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      notify: Recargar Nginx
+
+    - name: Sitio HTTPS de la plataforma
+      ansible.builtin.copy:
+        dest: /etc/nginx/sites-available/trazabilidad
+        content: |
+          # Ansible (app01.yml)
+          server {
+              listen 443 ssl;
+              server_name {{ app_servidor }} {{ inventory_hostname | lower }};
+
+              ssl_certificate     {{ certificado }}.crt;
+              ssl_certificate_key {{ certificado }}.key;
+              ssl_protocols       TLSv1.2 TLSv1.3;
+              server_tokens       off;
+              add_header Strict-Transport-Security "max-age=31536000" always;
+
+              location /static/ {
+                  alias {{ ruta_app }}/static/;
+              }
+              location / {
+                  proxy_pass http://127.0.0.1:8000;
+                  proxy_set_header Host $host;
+                  proxy_set_header X-Forwarded-For $remote_addr;
+                  proxy_set_header X-Forwarded-Proto https;
+              }
+          }
+      notify: Recargar Nginx
+
+    - name: Activar el sitio
+      ansible.builtin.file:
+        src: /etc/nginx/sites-available/trazabilidad
+        dest: /etc/nginx/sites-enabled/trazabilidad
+        state: link
+      notify: Recargar Nginx
+
+    - name: Comprobar la configuracion de Nginx
+      ansible.builtin.command: nginx -t
+      changed_when: false
+
+  handlers:
+    - name: Reiniciar la aplicacion
+      ansible.builtin.systemd_service:
+        name: trazabilidad
+        state: restarted
+        daemon_reload: true
+    - name: Recargar Nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded

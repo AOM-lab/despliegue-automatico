@@ -1,0 +1,22 @@
+:root { --fondo: #f6f7f9; --texto: #1d2330; --suave: #5b6475; --borde: #d9dde5; --acento: #1f5f8b; --mal: #b42318; --bien: #1a7f37; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, "Segoe UI", Arial, sans-serif; background: var(--fondo); color: var(--texto); }
+header { background: #fff; border-bottom: 1px solid var(--borde); padding: 10px 24px; display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+header strong { color: var(--acento); }
+header nav a { margin-right: 16px; color: var(--texto); text-decoration: none; }
+header .usuario { margin-left: auto; color: var(--suave); font-size: 13px; }
+main { max-width: 1000px; margin: 24px auto; padding: 0 16px; }
+h1 { font-size: 22px; margin: 0 0 16px; }
+h2 { font-size: 17px; margin: 24px 0 8px; }
+table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--borde); }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--borde); }
+th { font-size: 12px; text-transform: uppercase; color: var(--suave); }
+a { color: var(--acento); }
+.mal { color: var(--mal); font-weight: 600; }
+.bien { color: var(--bien); }
+.aviso { background: #fff; border-left: 4px solid var(--acento); padding: 8px 12px; margin-bottom: 16px; }
+form.linea { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+input, select, button { font: inherit; padding: 6px 10px; border: 1px solid var(--borde); border-radius: 4px; }
+button { background: var(--acento); color: #fff; border: 0; cursor: pointer; }
+.caja { background: #fff; border: 1px solid var(--borde); padding: 24px; max-width: 360px; margin: 64px auto; }
+.caja input { width: 100%; margin-bottom: 12px; }

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block contenido %}
+<h1>Camaras</h1>
+<table>
+  <tr><th>Camara</th><th>Rango</th><th>Ultima lectura</th><th>Cuando</th><th>Por</th></tr>
+  {% for c in camaras %}
+  <tr>
+    <td>{{ c.nombre }}</td>
+    <td>{{ c.temp_min }} a {{ c.temp_max }} C</td>
+    <td>{% if c.temperatura is not none %}<span class="{{ 'mal' if c.temperatura < c.temp_min or c.temperatura > c.temp_max else 'bien' }}">{{ c.temperatura }} C</span>{% else %}-{% endif %}</td>
+    <td>{{ c.momento.strftime('%Y-%m-%d %H:%M') if c.momento else '-' }}</td>
+    <td>{{ c.registrado_por or '-' }}</td>
+  </tr>
+  {% endfor %}
+</table>
+
+{% if session.escritura %}
+<h2>Registrar lectura</h2>
+<form class="linea" method="post" action="{{ url_for('registrar_lectura') }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <select name="camara">{% for c in camaras %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select>
+  <input name="temperatura" placeholder="Temperatura (C)" required>
+  <button>Registrar</button>
+</form>
+{% endif %}
+{% endblock %}

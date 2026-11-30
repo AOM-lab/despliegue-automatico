@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block contenido %}
+<h1>Lotes</h1>
+<form class="linea" method="get">
+  <input name="q" value="{{ q }}" placeholder="Codigo, producto o cliente">
+  <button>Buscar</button>
+</form>
+<table>
+  <tr><th>Lote</th><th>Producto</th><th>Cliente</th><th>Produccion</th><th>Estado</th></tr>
+  {% for l in lotes %}
+  <tr>
+    <td><a href="{{ url_for('lote', codigo=l.codigo) }}">{{ l.codigo }}</a></td>
+    <td>{{ l.producto }}</td><td>{{ l.cliente }}</td><td>{{ l.fecha_produccion }}</td>
+    <td>{{ 'Enviado' if l.enviado else 'En camara' }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5">No hay lotes.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

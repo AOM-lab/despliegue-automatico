@@ -93,8 +93,8 @@ Playbook 'dhcp.yml'
 Paso 'Usuarios y grupos'
 Playbook 'usuarios.yml'
 
-Paso 'MON01, ADM01, PC01, CA01, FS01 y DB01'
-Invoke-Vagrant up MON01 ADM01 PC01 CA01 FS01 DB01
+Paso 'MON01, ADM01, PC01, CA01, FS01, DB01 y APP01'
+Invoke-Vagrant up MON01 ADM01 PC01 CA01 FS01 DB01 APP01
 Actualizar-Ansible
 Playbook 'mon01.yml'
 Playbook 'equipos.yml'
@@ -110,6 +110,9 @@ Playbook 'fs01.yml'
 
 Paso 'DB01: base de datos de trazabilidad'
 Playbook 'db01.yml'
+
+Paso 'APP01: plataforma de trazabilidad'
+Playbook 'app01.yml'
 
 Paso 'Monitorizacion: agentes de Wazuh y Sysmon'
 Playbook 'agentes.yml'

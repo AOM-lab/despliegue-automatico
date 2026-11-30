@@ -107,3 +107,32 @@
     - name: Resultado
       ansible.builtin.debug:
         msg: "{{ ldaps.output[0] }}"
+
+# La CA raiz de empresa se publica en Active Directory y los equipos del
+# dominio la anaden a sus raices de confianza al aplicar la directiva de grupo
+# (o con certutil -pulse). Se fuerza aqui para no esperar al siguiente ciclo
+# (hasta 90 minutos): sin ella, los equipos no confian en los certificados
+# que firma CA01 (por ejemplo, el HTTPS de APP01).
+- name: Windows - confian en la CA del dominio
+  hosts: windows
+  gather_facts: false
+  tasks:
+    - name: Certificado raiz de {{ ca_nombre }} en las raices de confianza
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          $Ansible.Changed = $false
+          function Raiz { Get-ChildItem Cert:\LocalMachine\Root | Where-Object Subject -like 'CN={{ ca_nombre }},*' }
+          if (Raiz) { return }
+          gpupdate /target:computer /force | Out-Null
+          $limite = (Get-Date).AddMinutes(3)
+          while (-not (Raiz)) {
+              if ((Get-Date) -gt $limite) { throw 'El equipo no ha recibido el certificado raiz de {{ ca_nombre }} en 3 minutos' }
+              certutil -pulse | Out-Null
+              Start-Sleep -Seconds 15
+          }
+          $Ansible.Changed = $true
+      vars:
+        ansible_become: true
+        ansible_become_method: runas
+        ansible_become_user: SYSTEM

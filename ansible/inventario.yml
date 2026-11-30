@@ -25,6 +25,10 @@ all:
           ip_lab: 10.10.10.30
           mac_lab: "00:15:5d:0a:0a:1e"
           gw_lab: 10.10.10.1
+        APP01:
+          ip_lab: 10.10.10.40
+          mac_lab: "00:15:5d:0a:0a:28"
+          gw_lab: 10.10.10.1
       vars:
         # Por el Default Switch durante el despliegue; cerrado el despliegue
         # (sin esa tarjeta), por la IP del lab

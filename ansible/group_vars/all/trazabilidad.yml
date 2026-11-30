@@ -12,6 +12,14 @@ db_rol_propietario: trazabilidad_propietario
 db_rol_admin: admin_trazabilidad
 db_rol_app: app_trazabilidad
 
+# Aplicacion (APP01): Flask con gunicorn detras de Nginx (HTTPS con
+# certificado de CA01). Inicio de sesion con la cuenta del dominio (LDAPS)
+app_servidor: "app01.{{ dominio_dns }}"
+# Pueden entrar los miembros de grupos que empiezan por este prefijo (los
+# grupos de departamento); los de app_grupos_escritura ademas registran datos
+app_prefijo_lectura: "G_"
+app_grupos_escritura: [G_Operaciones]
+
 # Quien puede conectarse (pg_hba.conf), siempre con TLS y scram-sha-256
 db_acceso:
   - { usuario: app_trazabilidad,   origen: 10.10.10.40/32, desc: "APP01" }
