@@ -195,6 +195,11 @@
               server_tokens       off;
               add_header Strict-Transport-Security "max-age=31536000" always;
 
+              # Las consultas de los clientes llegan a traves de WEB01 (DMZ):
+              # la IP real va en X-Forwarded-For, y solo se cree a la DMZ
+              set_real_ip_from {{ red_dmz }};
+              real_ip_header   X-Forwarded-For;
+
               location /static/ {
                   alias {{ ruta_app }}/static/;
               }

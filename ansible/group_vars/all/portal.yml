@@ -1,0 +1,9 @@
+# Portal de clientes (fase 3, opcional): WEB01 en la DMZ publica solo la
+# consulta de lotes de APP01. Desde fuera se entra por la IP de FW01 en la red
+# Externa (203.0.113.0/24 hace de internet).
+portal_nombre: "portal.{{ dominio_dns }}"
+portal_ip_externa: 203.0.113.1
+red_dmz: 10.10.50.0/24
+# Limite de peticiones por IP en WEB01 (Nginx limit_req): frena a quien
+# intente probar codigos de seguimiento a ciegas
+portal_peticiones_minuto: 20

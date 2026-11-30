@@ -9,5 +9,5 @@ if (Get-VM -Name FW01 -ErrorAction SilentlyContinue) {
     Remove-VM -Name FW01 -Force
 }
 Remove-Item 'C:\lab\VMs\FW01' -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item '.\ansible\group_vars\all\ips_despliegue.yml' -ErrorAction SilentlyContinue
+Remove-Item '.\ansible\group_vars\all\ips_despliegue.yml', '.\ansible\inventario-fase3.yml' -ErrorAction SilentlyContinue
 Write-Host 'Lab borrado. Para desplegar de nuevo: .\desplegar.ps1'

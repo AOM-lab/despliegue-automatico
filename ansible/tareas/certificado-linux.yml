@@ -5,6 +5,7 @@
 #      su clave y una peticion (CSR) con su nombre, CA01 la firma con la
 #      plantilla WebServer (certreq) y se instala.
 # Resultado: /etc/ssl/lab/<equipo>.crt y .key (grupo cert_grupo, para el servicio).
+# cert_nombres_extra (opcional): otros nombres para el certificado.
 #
 # Las tareas de CA01 van delegadas. Al delegar, Ansible usa las variables de
 # conexion de CA01, pero las evalua con el equipo original (inventory_hostname
@@ -61,7 +62,7 @@
         -keyout /etc/ssl/lab/{{ inventory_hostname | lower }}.key
         -out /etc/ssl/lab/{{ inventory_hostname | lower }}.csr
         -subj "/CN={{ inventory_hostname | lower }}.{{ dominio_dns }}"
-        -addext "subjectAltName=DNS:{{ inventory_hostname | lower }}.{{ dominio_dns }},DNS:{{ inventory_hostname | lower }}"
+        -addext "subjectAltName=DNS:{{ inventory_hostname | lower }}.{{ dominio_dns }},DNS:{{ inventory_hostname | lower }}{% for n in cert_nombres_extra | default([]) %},DNS:{{ n }}{% endfor %}"
 
     - name: Leer la peticion
       ansible.builtin.slurp:

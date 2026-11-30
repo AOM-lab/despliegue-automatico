@@ -1,0 +1,6 @@
+# PC03: puesto de Administracion. Fase 3 (opcional). Solo esta en el inventario si la VM existe
+# (hyperv/ips-despliegue.ps1 genera inventario-fase3.yml).
+# Sin ip_lab: IP por DHCP, como PC01
+mac_lab: 00-15-5D-0A-14-03
+gw_lab: 10.10.20.1
+ou_equipo: "OU=Puestos,OU=Equipos,OU=AOMTECH,DC=aomtech,DC=lab"

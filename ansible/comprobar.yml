@@ -34,7 +34,12 @@
 
     - name: DNS del dominio e internet por FW01
       ansible.builtin.shell: |
+        {% if dns_lab is defined %}
+        # En la DMZ no se pregunta a los DC: el DNS es FW01
+        getent hosts packages.wazuh.com >/dev/null && echo "DNS (FW01): OK" || echo "DNS (FW01): FALLA"
+        {% else %}
         getent hosts dc01.{{ dominio_dns }} >/dev/null && echo "DNS dominio: OK" || echo "DNS dominio: FALLA"
+        {% endif %}
         # Cualquier respuesta HTTP (aunque sea 403) demuestra que hay salida; 000 = sin conexion
         codigo=$(curl -s -o /dev/null -m 10 -w "%{http_code}" https://packages.wazuh.com/)
         [ "$codigo" != "000" ] && echo "Internet: OK (HTTP $codigo)" || echo "Internet: FALLA"
