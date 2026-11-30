@@ -1,7 +1,8 @@
 # Autoridad de certificacion del dominio (AD CS) en CA01.
-# Una sola CA raiz de empresa, en linea: segun Microsoft, valida para
-# organizaciones pequenas sin grandes necesidades de seguridad. Una empresa
-# grande tendria una raiz desconectada y CA subordinadas.
+# Una sola CA raiz de empresa, en linea, por sencillez. Microsoft no recomienda
+# esta jerarquia de un nivel para produccion: si la CA se ve comprometida, cae
+# toda la PKI ("Securing PKI: Planning a CA Hierarchy"). En una empresa real:
+# raiz desconectada y CA subordinada que emite los certificados.
 ca_servidor: CA01
 ca_nombre: AOMTECH-CA
 ca_clave: 2048          # Valor por defecto que recomienda Microsoft
