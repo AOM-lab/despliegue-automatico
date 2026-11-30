@@ -126,6 +126,31 @@ Vagrant.configure("2") do |config|
     end
   end
 
+  # KALI: el atacante en la red Externa (203.0.113.0/24, hace de internet).
+  # Fase 3, opcional. Box oficial de Kali (kalilinux/rolling), con proveedor
+  # Hyper-V desde Vagrant 2.4.8. No la gestiona Ansible: se configura con estos
+  # provisionadores, que solo se lanzan a mano (run: "never")
+  config.vm.define "KALI", autostart: false do |k|
+    k.vm.box      = "kalilinux/rolling"
+    k.vm.hostname = "KALI"
+    k.vm.network "public_network", bridge: "Default Switch"
+    k.vm.provider "hyperv" do |h|
+      h.vmname       = "KALI"
+      h.memory       = 3072
+      h.cpus         = 2
+      h.linked_clone = true
+    end
+    k.vm.provision "red-externa", type: "shell", run: "never", path: "kali/red-externa.sh",
+      args: ["00:15:5d:cb:71:42", "203.0.113.66", "203.0.113.1", "portal.aomtech.lab"]
+    # Puertos que deben verse abiertos en FW01 desde fuera (los publicados)
+    k.vm.provision "comprobar", type: "shell", run: "never", path: "kali/comprobar.sh",
+      args: ["203.0.113.1", "portal.aomtech.lab", "443"]
+    k.trigger.after :up do |t|
+      t.info = "Conectando KALI a LAB-Externa"
+      t.run  = { inline: "powershell -NoProfile -File hyperv/agregar-nic.ps1 -VMName KALI -SwitchName LAB-Externa -Mac 00155DCB7142" }  # 203.0.113.66
+    end
+  end
+
   # Maquinas Windows. MAC de la tarjeta LAB: 00-15-5D-0A-<red>-<host> en
   # hexadecimal (0A = 10, 14 = 20, 1E = 30). PC01 recibe la IP por DHCP.
   {
