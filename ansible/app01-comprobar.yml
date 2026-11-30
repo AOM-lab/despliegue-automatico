@@ -1,0 +1,122 @@
+# Comprobacion de APP01 desde un puesto de trabajador (PC01), como lo usaria
+# una persona: HTTPS con el certificado de CA01, inicio de sesion con la cuenta
+# del dominio y permisos segun su grupo. Registra una lectura de prueba.
+
+- name: Elegir los usuarios de prueba del CSV
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Leer el CSV
+      community.general.read_csv:
+        path: "{{ playbook_dir }}/files/usuarios.csv"
+      register: csv
+
+    - name: Uno de Comercial (solo consulta) y uno de Operaciones (registra)
+      ansible.builtin.set_fact:
+        usuario_consulta: "{{ (csv.list | selectattr('departamento', 'equalto', 'Comercial') | first).usuario }}"
+        usuario_registro: "{{ (csv.list | selectattr('departamento', 'equalto', 'Operaciones') | first).usuario }}"
+
+- name: PC01 - la plataforma como la usa un trabajador
+  hosts: PC01
+  gather_facts: false
+  vars:
+    consulta: "{{ hostvars['localhost'].usuario_consulta }}"
+    registro: "{{ hostvars['localhost'].usuario_registro }}"
+  tasks:
+    # Diagnostico del HTTPS: que certificado presenta APP01 y que opina Windows
+    # de el (nombre y cadena de confianza). No falla: solo informa.
+    - name: Certificado de APP01 visto desde PC01
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $tcp = New-Object Net.Sockets.TcpClient('{{ app_servidor }}', 443)
+          $script:errores = ''; $script:cadena = ''
+          $cb = [Net.Security.RemoteCertificateValidationCallback]{
+              param($s, $c, $ch, $e)
+              $script:errores = "$e"
+              $script:cadena = ($ch.ChainStatus | ForEach-Object { $_.StatusInformation.Trim() }) -join ' | '
+              $true
+          }
+          $ssl = New-Object Net.Security.SslStream($tcp.GetStream(), $false, $cb)
+          $ssl.AuthenticateAsClient('{{ app_servidor }}')
+          $c = New-Object Security.Cryptography.X509Certificates.X509Certificate2($ssl.RemoteCertificate)
+          $tcp.Close()
+          [pscustomobject]@{
+              Sujeto       = $c.Subject
+              Emisor       = $c.Issuer
+              Nombres_SAN  = ($c.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.17' } | ForEach-Object { $_.Format($false) })
+              Errores      = $script:errores
+              Cadena       = $script:cadena
+              Raiz_en_PC01 = [bool](Get-ChildItem Cert:\LocalMachine\Root | Where-Object Subject -like 'CN={{ ca_nombre }},*')
+          }
+      register: cert
+
+    - name: Resultado del certificado
+      ansible.builtin.debug:
+        msg: "{{ cert.output[0] }}"
+
+    - name: Navegar, entrar y registrar
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          $Ansible.Changed = $false
+          $base = 'https://{{ app_servidor }}'
+          # Mismo almacen de confianza que el navegador: si el certificado no
+          # fuera de una CA de confianza, la primera peticion fallaria
+          function Pedir($url, $sesion, $cuerpo) {
+              try {
+                  $p = @{ Uri = $url; WebSession = $sesion; UseBasicParsing = $true }
+                  if ($cuerpo) { $p.Method = 'Post'; $p.Body = $cuerpo }
+                  $r = Invoke-WebRequest @p
+                  return @{ Codigo = [int]$r.StatusCode; Texto = $r.Content }
+              } catch {
+                  if ($_.Exception.Response) { return @{ Codigo = [int]$_.Exception.Response.StatusCode; Texto = '' } }
+                  throw
+              }
+          }
+          function Csrf($texto) { [regex]::Match($texto, 'name="csrf" value="([^"]+)"').Groups[1].Value }
+          function Entrar($usuario, $clave) {
+              $s = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+              $r = Pedir "$base/entrar" $s
+              $r = Pedir "$base/entrar" $s @{ usuario = $usuario; clave = $clave; csrf = (Csrf $r.Texto) }
+              return @{ Sesion = $s; Respuesta = $r }
+          }
+
+          $malo = Entrar '{{ consulta }}' 'ContrasenaMala1!'
+          $c = Entrar '{{ consulta }}' '{{ usuarios_password }}'
+          $lote = Pedir "$base/lote/L2026-0010" $c.Sesion
+          $cam = Pedir "$base/camaras" $c.Sesion
+          $escribeC = Pedir "$base/registrar/lectura" $c.Sesion @{ camara = '1'; temperatura = '3.1'; csrf = (Csrf $cam.Texto) }
+
+          $o = Entrar '{{ registro }}' '{{ usuarios_password }}'
+          $cam = Pedir "$base/camaras" $o.Sesion
+          $escribeO = Pedir "$base/registrar/lectura" $o.Sesion @{ camara = '1'; temperatura = '3.1'; csrf = (Csrf $cam.Texto) }
+
+          [pscustomobject]@{
+              HTTPS_certificado_de_confianza    = 'OK'
+              Contrasena_mala                   = $malo.Respuesta.Codigo
+              '{{ consulta }}_entra'            = $c.Respuesta.Texto -match 'solo consulta'
+              '{{ consulta }}_ve_lote_fuera'    = $lote.Texto -match 'FUERA DE RANGO'
+              '{{ consulta }}_registra_lectura' = $escribeC.Codigo
+              '{{ registro }}_entra'            = $o.Respuesta.Texto -match 'consulta y registro'
+              '{{ registro }}_registra_lectura' = $escribeO.Codigo
+              '{{ registro }}_aparece_en_camaras' = $escribeO.Texto -match '{{ registro }}'
+          }
+      register: web
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ web.output[0] }}"
+
+- name: APP01 - eventos de la aplicacion
+  hosts: APP01
+  gather_facts: false
+  tasks:
+    - name: Ultimos eventos (los recoge Wazuh)
+      ansible.builtin.command: tail -n 6 /var/log/trazabilidad/eventos.json
+      register: eventos
+      changed_when: false
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: "{{ eventos.stdout_lines }}"

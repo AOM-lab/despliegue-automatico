@@ -17,7 +17,8 @@
         wazuh_version_agente: "{{ version.stdout | trim | regex_replace('^v', '') }}"
 
     # Todos los agentes estan en el grupo default y reciben este archivo.
-    # Los Windows envian ademas los eventos de Sysmon.
+    # Los Windows envian ademas los eventos de Sysmon; DB01 y APP01, los
+    # registros de sus servicios (cada bloque se aplica segun el nombre del agente).
     - name: Configuracion centralizada del grupo default
       ansible.builtin.copy:
         dest: /var/ossec/etc/shared/default/agent.conf
@@ -29,6 +30,28 @@
             <localfile>
               <location>Microsoft-Windows-Sysmon/Operational</location>
               <log_format>eventchannel</log_format>
+            </localfile>
+          </agent_config>
+          <!-- DB01: registro de PostgreSQL (conexiones y errores de acceso) -->
+          <agent_config name="^DB01$">
+            <localfile>
+              <location>/var/log/postgresql/postgresql-{{ db_version }}-main.log</location>
+              <log_format>postgresql_log</log_format>
+            </localfile>
+          </agent_config>
+          <!-- APP01: Nginx y los eventos de la aplicacion (inicios de sesion, registros) -->
+          <agent_config name="^APP01$">
+            <localfile>
+              <location>/var/log/nginx/access.log</location>
+              <log_format>syslog</log_format>
+            </localfile>
+            <localfile>
+              <location>/var/log/nginx/error.log</location>
+              <log_format>syslog</log_format>
+            </localfile>
+            <localfile>
+              <location>/var/log/trazabilidad/eventos.json</location>
+              <log_format>json</log_format>
             </localfile>
           </agent_config>
         validate: /var/ossec/bin/verify-agent-conf -f %s

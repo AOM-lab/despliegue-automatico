@@ -83,6 +83,27 @@ Vagrant.configure("2") do |config|
     end
   end
 
+  # APP01: plataforma de trazabilidad (Ubuntu 24.04), red LAB-Servidores
+  config.vm.define "APP01" do |app|
+    app.vm.box      = "aom/ubuntu-2404"
+    app.vm.hostname = "APP01"
+    app.vm.network "public_network", bridge: "Default Switch"
+    app.vm.provider "hyperv" do |h|
+      h.vmname       = "APP01"
+      h.memory       = 2048
+      h.cpus         = 2
+      h.linked_clone = true
+    end
+    app.trigger.after :up do |t|
+      t.info = "Conectando APP01 a LAB-Servidores"
+      t.run  = { inline: "powershell -NoProfile -File hyperv/agregar-nic.ps1 -VMName APP01 -SwitchName LAB-Servidores -Mac 00155D0A0A28" }  # 10.10.10.40
+    end
+    app.trigger.after :up do |t|
+      t.info = "Quitando a APP01 la hora de Hyper-V"
+      t.run  = { inline: "powershell -NoProfile -File hyperv/hora-sin-hyperv.ps1 -VMName APP01" }
+    end
+  end
+
   # Maquinas Windows. MAC de la tarjeta LAB: 00-15-5D-0A-<red>-<host> en
   # hexadecimal (0A = 10, 14 = 20, 1E = 30). PC01 recibe la IP por DHCP.
   {

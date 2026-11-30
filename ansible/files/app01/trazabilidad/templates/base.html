@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trazabilidad - AOM-Technologies</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+</head>
+<body>
+{% if session.usuario %}
+<header>
+  <strong>Trazabilidad</strong>
+  <nav><a href="{{ url_for('lotes') }}">Lotes</a><a href="{{ url_for('camaras') }}">Camaras</a></nav>
+  <span class="usuario">{{ session.nombre }} ({{ 'consulta y registro' if session.escritura else 'solo consulta' }})</span>
+  <form method="post" action="{{ url_for('salir') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Salir</button></form>
+</header>
+{% endif %}
+<main>
+  {% for m in get_flashed_messages() %}<div class="aviso">{{ m }}</div>{% endfor %}
+  {% block contenido %}{% endblock %}
+</main>
+</body>
+</html>

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block contenido %}
+<h1>Lote {{ lote.codigo }}</h1>
+<p>{{ lote.producto }} de {{ lote.cliente }} ({{ lote.localidad }}), producido el {{ lote.fecha_produccion }}.</p>
+
+<h2>Donde ha estado</h2>
+<table>
+  <tr><th>Camara</th><th>Entrada</th><th>Salida</th><th>Temperatura</th><th>Rango</th><th>Control</th></tr>
+  {% for e in estancias %}
+  <tr>
+    <td>{{ e.camara }}</td>
+    <td>{{ e.entrada.strftime('%Y-%m-%d %H:%M') }}</td>
+    <td>{{ e.salida.strftime('%Y-%m-%d %H:%M') if e.salida else 'sigue dentro' }}</td>
+    <td>{{ e.minima }} a {{ e.maxima }} C</td>
+    <td>{{ e.temp_min }} a {{ e.temp_max }} C</td>
+    <td>{% if e.fuera %}<span class="mal">FUERA DE RANGO ({{ e.fuera }} lecturas)</span>{% else %}<span class="bien">Correcto</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+
+<h2>A donde se ha enviado</h2>
+<table>
+  <tr><th>Fecha</th><th>Destino</th><th>Transportista</th><th>Registrado por</th></tr>
+  {% for v in envios %}
+  <tr><td>{{ v.fecha.strftime('%Y-%m-%d %H:%M') }}</td><td>{{ v.destino }}</td><td>{{ v.transportista }}</td><td>{{ v.registrado_por }}</td></tr>
+  {% else %}
+  <tr><td colspan="4">Todavia no se ha enviado.</td></tr>
+  {% endfor %}
+</table>
+
+{% if session.escritura %}
+<h2>Registrar envio</h2>
+<form class="linea" method="post" action="{{ url_for('registrar_envio') }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="lote" value="{{ lote.codigo }}">
+  <input name="destino" placeholder="Destino" required>
+  <input name="transportista" placeholder="Transportista" required>
+  <button>Registrar</button>
+</form>
+{% endif %}
+{% endblock %}
