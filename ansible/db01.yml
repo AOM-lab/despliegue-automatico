@@ -31,14 +31,8 @@
     - name: Aplicar la red ya (el certificado y PostgreSQL la necesitan)
       ansible.builtin.meta: flush_handlers
 
-    - name: Esperar a que apt este libre
-      ansible.builtin.shell: |
-        for i in $(seq 1 60); do
-          fuser /var/lib/dpkg/lock-frontend /var/lib/apt/lists/lock >/dev/null 2>&1 || exit 0
-          sleep 10
-        done
-        exit 1
-      changed_when: false
+    - name: Pausar las actualizaciones automaticas de Ubuntu
+      ansible.builtin.import_tasks: tareas/apt-pausar.yml
 
     # acl: Ansible lo necesita para ejecutar tareas como el usuario postgres.
     # ssl-cert: el grupo con el que PostgreSQL lee la clave del certificado
@@ -50,6 +44,10 @@
 
     - name: Certificado de CA01
       ansible.builtin.import_tasks: tareas/certificado-linux.yml
+
+  post_tasks:
+    - name: Reanudar las actualizaciones automaticas de Ubuntu
+      ansible.builtin.import_tasks: tareas/apt-reanudar.yml
 
   handlers:
     - name: Aplicar netplan

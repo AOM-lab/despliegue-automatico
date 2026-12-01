@@ -173,6 +173,9 @@
   become: true
   vars:
     version_agente: "{{ hostvars['MON01'].wazuh_version_agente }}"
+  pre_tasks:
+    - name: Pausar las actualizaciones automaticas de Ubuntu
+      ansible.builtin.import_tasks: tareas/apt-pausar.yml
   tasks:
     - name: Clave del repositorio de Wazuh
       ansible.builtin.shell: |
@@ -206,6 +209,10 @@
         enabled: true
         state: started
         daemon_reload: true
+
+  post_tasks:
+    - name: Reanudar las actualizaciones automaticas de Ubuntu
+      ansible.builtin.import_tasks: tareas/apt-reanudar.yml
 
 - name: Comprobacion en MON01
   hosts: MON01

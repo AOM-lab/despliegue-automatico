@@ -1,0 +1,21 @@
+---
+# Pausa las actualizaciones automaticas de Ubuntu (apt-daily y
+# apt-daily-upgrade) y espera a que terminen las que ya esten en marcha.
+# En una maquina recien creada arrancan solas a los pocos minutos y, si cogen
+# apt a mitad de una instalacion, esta falla (le paso al instalador de Wazuh en
+# MON01; es el mismo problema que el bug 1711428 de cloud-init en Launchpad).
+# Parar un temporizador no es permanente: vuelve con el siguiente arranque, y
+# tareas/apt-reanudar.yml lo vuelve a poner en marcha al final del play.
+- name: Parar los temporizadores de las actualizaciones automaticas
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+  loop: [apt-daily.timer, apt-daily-upgrade.timer]
+  changed_when: false
+
+# Truco de systemd: una unidad que va "despues" de las dos de apt solo
+# arranca cuando ellas han terminado
+- name: Esperar a que terminen las que ya estaban en marcha
+  ansible.builtin.command: >-
+    systemd-run --property=After=apt-daily.service --property=After=apt-daily-upgrade.service --wait /bin/true
+  changed_when: false

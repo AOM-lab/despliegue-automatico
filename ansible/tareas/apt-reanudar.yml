@@ -1,0 +1,9 @@
+---
+# Vuelve a poner en marcha las actualizaciones automaticas de Ubuntu
+# (ver tareas/apt-pausar.yml).
+- name: Reanudar las actualizaciones automaticas
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+  loop: [apt-daily.timer, apt-daily-upgrade.timer]
+  changed_when: false
