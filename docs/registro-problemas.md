@@ -309,3 +309,38 @@ documentacion. Cada entrada: sintoma, causa, como se comprobo y solucion.
 ### 55. Comprobacion de las copias
 - **Resultado (`copias-comprobar.yml`):** las 4 copias de Windows terminan con resultado 0; el archivo de prueba de FS01 se recupera de la imagen guardada con el mismo hash; en las imagenes estan `ntds.dit` (DC01) y `AOMTECH-CA.edb` (CA01); la copia de la base de datos se restaura en una base de prueba con los mismos registros (lotes 40, envios 30, lecturas 4033).
 - **Aviso sin efecto:** al traer la copia de la base de datos a ANS01, `fetch` avisa "Invalid Reparse Tag: 2147483667". Es la etiqueta de un archivo deduplicado (0x80000013) del almacen; la copia llega entera, como muestra la restauracion.
+
+## Fase 3 (piezas opcionales)
+
+### 56. PC02 no arrancaba: "No se pueden asignar 4096 MB de RAM" (0x800705AA)
+- **Sintoma:** `vagrant up PC02` creaba la VM pero Hyper-V no la arrancaba.
+- **Causa:** el host (64 GB) tenia el lab de las fases 1 y 2 encendido (42 GB) y otros programas abiertos; no quedaban 4 GB libres. Con los programas cerrados arranco.
+- **Consecuencia de diseno:** con 64 GB no caben todas las piezas de la fase 3 a la vez con las fases 1 y 2. Por eso se despliegan por piezas (`desplegar.ps1 -Fase3 PCs,Web,Kali`) y se apaga lo que un lab concreto no use.
+
+### 57. Formato de la redireccion de puertos en OPNsense 26.7
+- **Duda:** desde la 26.1, la redireccion de puertos (Destination NAT) paso a otro formato y no encontre su documentacion oficial.
+- **Solucion:** se uso el formato clasico (`<nat><rule>`) en la plantilla de FW01 y se comprobo en el propio filtro: `pfctl -s nat` muestra `rdr on hn6 ... port = https -> 10.10.50.10 port 443` (lo mira `web01-comprobar.yml`).
+
+### 58. Desde KALI no se llegaba al portal
+- **Sintoma:** la comprobacion desde KALI daba 000 en el portal y ningun puerto abierto, aunque FW01 tenia la redireccion cargada.
+- **Causa:** ruta asimetrica. WEB01 aun tenia su tarjeta de aprovisionamiento (Default Switch) y respondia por ella, no por FW01 (`ip route get 203.0.113.66` salia por `eth0`). Al desconectarla, la prueba salio bien.
+- **Solucion:** en `desplegar.ps1`, KALI se crea al final, con el despliegue ya cerrado; despues se le desconecta tambien su tarjeta de aprovisionamiento.
+
+### 59. "another process is already executing an action on the machine"
+- **Causa:** se lanzo la comprobacion de KALI antes de configurar su red y se corto con Ctrl+C; Vagrant siguio terminandola por detras y tenia la maquina bloqueada.
+- **Solucion:** esperar a que termine y lanzar los provisionadores en orden (`red-externa` y despues `comprobar`).
+
+### 60. La instalacion de Wazuh fallaba a medias en un despliegue desde cero
+- **Sintoma:** el asistente de Wazuh instalo el indexador y fallo al instalar el servidor; los reintentos decian "Wazuh indexer already installed".
+- **Causa:** las actualizaciones automaticas de Ubuntu (`apt-daily-upgrade`) arrancaron solas a las 09:07:35, cogieron apt (actualizaron `libslang2`) y a las 09:07:43 el asistente no pudo instalar. Es un problema conocido: bug 1711428 de cloud-init en Launchpad. La espera a que apt estuviera libre se hacia antes, y las actualizaciones arrancaron despues.
+- **Solucion:** `tareas/apt-pausar.yml` para los temporizadores de las actualizaciones automaticas y espera a que terminen las que esten en marcha (`systemd-run` ordenado despues de `apt-daily` y `apt-daily-upgrade`); `tareas/apt-reanudar.yml` las vuelve a poner en marcha al final del play. Se usa en todos los playbooks que instalan paquetes en Ubuntu. Si una instalacion de Wazuh queda a medias, el siguiente intento usa `-o`, como indica el propio asistente.
+
+## Optimizacion del despliegue
+
+### 61. Las RSAT de ADM01 se llevaban 35 minutos de cada despliegue
+- **Causa:** en Windows 11 son caracteristicas a peticion y se descargan de Windows Update en cada despliegue.
+- **Solucion:** plantilla propia `aom/windows-11-adm` (fuente `adm` en `packer/windows-11`) con las RSAT instaladas como SYSTEM antes del sysprep. `adm01.yml` solo comprueba que estan. Fabricar la plantilla tarda unos 37 minutos, una sola vez.
+- **Resultado:** el despliegue desde cero con `-Fase3 Web,Kali` paso de 105 a 69 minutos, con todos los playbooks a la primera. `desplegar.ps1` muestra ahora cuanto tarda cada paso.
+
+### 62. Mensaje de commit incompleto
+- El commit `16514a8` ("Fase 3: PC02 y PC03, y piezas opcionales con -Fase3") incluye tambien todo lo de WEB01, porque el zip de WEB01 se descomprimio antes de hacerlo. El codigo es correcto; solo el mensaje se queda corto.
