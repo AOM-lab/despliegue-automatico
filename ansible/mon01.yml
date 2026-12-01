@@ -88,21 +88,21 @@
         dest: /root/wazuh-install.sh
         mode: "0700"
 
-    # En el primer arranque, las actualizaciones automaticas de Ubuntu pueden
-    # tener apt ocupado; el instalador de Wazuh necesita apt libre
-    - name: Esperar a que apt este libre
-      ansible.builtin.shell: |
-        for i in $(seq 1 60); do
-          fuser /var/lib/dpkg/lock-frontend /var/lib/apt/lists/lock >/dev/null 2>&1 || exit 0
-          sleep 10
-        done
-        exit 1
+    - name: Pausar las actualizaciones automaticas de Ubuntu
+      ansible.builtin.import_tasks: tareas/apt-pausar.yml
+
+    # Si un intento anterior fallo a medias, el indexador queda instalado y el
+    # asistente se niega a seguir ("Wazuh indexer already installed"): hay que
+    # relanzarlo con -o (sobrescribir), como indica el propio asistente
+    - name: Comprobar si quedo una instalacion de Wazuh a medias
+      ansible.builtin.shell: dpkg-query -W -f='${Status}' wazuh-indexer 2>/dev/null || true
+      register: indexer_previo
       changed_when: false
 
     # Tarda entre 10 y 20 minutos. Solo se ejecuta si Wazuh no esta instalado.
     - name: Instalar Wazuh (todo en uno)
       ansible.builtin.command:
-        cmd: bash /root/wazuh-install.sh -a
+        cmd: "bash /root/wazuh-install.sh -a{{ ' -o' if 'install ok installed' in indexer_previo.stdout else '' }}"
         chdir: /root
         creates: /var/ossec/bin/wazuh-control
       async: 3600
@@ -148,3 +148,8 @@
     - name: Acceso al panel
       ansible.builtin.debug:
         msg: "https://{{ ip_lab }} (desde la red de Gestion) - usuario admin - contrasena en credenciales.yml (wazuh_admin_password)"
+
+  post_tasks:
+    - name: Reanudar las actualizaciones automaticas de Ubuntu
+      ansible.builtin.import_tasks: tareas/apt-reanudar.yml
+

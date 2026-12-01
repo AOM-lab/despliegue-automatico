@@ -53,14 +53,8 @@
     certificado: "/etc/ssl/lab/{{ inventory_hostname | lower }}"
     ca_fichero: /usr/local/share/ca-certificates/{{ ca_nombre | lower }}.crt
   tasks:
-    - name: Esperar a que apt este libre
-      ansible.builtin.shell: |
-        for i in $(seq 1 60); do
-          fuser /var/lib/dpkg/lock-frontend /var/lib/apt/lists/lock >/dev/null 2>&1 || exit 0
-          sleep 10
-        done
-        exit 1
-      changed_when: false
+    - name: Pausar las actualizaciones automaticas de Ubuntu
+      ansible.builtin.import_tasks: tareas/apt-pausar.yml
 
     - name: Paquetes
       ansible.builtin.apt:
@@ -222,6 +216,10 @@
     - name: Comprobar la configuracion de Nginx
       ansible.builtin.command: nginx -t
       changed_when: false
+
+  post_tasks:
+    - name: Reanudar las actualizaciones automaticas de Ubuntu
+      ansible.builtin.import_tasks: tareas/apt-reanudar.yml
 
   handlers:
     - name: Reiniciar la aplicacion
