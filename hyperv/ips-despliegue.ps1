@@ -2,7 +2,7 @@
 #  - la IP del Default Switch de cada maquina encendida. Durante el despliegue,
 #    ANS01 llega a las demas por el Default Switch (tarjeta de aprovisionamiento).
 #    Esas IP cambian, por eso se generan.
-#  - que maquinas de la fase 3 (opcional) existen, con sus grupos de Ansible.
+#  - que complementos de la fase 2 (opcionales) existen, con sus grupos de Ansible.
 #    Solo las que existen entran en el inventario; sus datos estan en host_vars/.
 param(
     [string]$Salida = (Join-Path $PSScriptRoot '..\ansible\group_vars\all\ips_despliegue.yml'),
@@ -20,7 +20,7 @@ foreach ($vm in Get-VM | Where-Object State -eq 'Running') {
 $lineas | Set-Content -Encoding ascii $Salida
 Write-Host "Escrito: $Salida"
 
-# Grupo de Ansible de cada maquina de la fase 3
+# Grupo de Ansible de cada complemento de la fase 2
 $grupos = [ordered]@{
     PC02 = 'equipos'
     PC03 = 'equipos'
@@ -44,4 +44,4 @@ else {
     }
 }
 $lineas | Set-Content -Encoding ascii $Fase3
-Write-Host "Fase 3 en el inventario: $(if ($porGrupo.Count) { ($porGrupo.Values | ForEach-Object { $_ }) -join ', ' } else { 'ninguna' })"
+Write-Host "Complementos en el inventario: $(if ($porGrupo.Count) { ($porGrupo.Values | ForEach-Object { $_ }) -join ', ' } else { 'ninguna' })"
