@@ -5,8 +5,12 @@ packer {
   }
 }
 
+# Dos plantillas desde la misma ISO:
+#   base: Windows 11 limpio (PC01, PC02, PC03)       packer build -only="hyperv-iso.base" .
+#   adm:  Windows 11 con las RSAT ya instaladas (ADM01) packer build -only="hyperv-iso.adm" .
+# Las RSAT tardan unos 35 minutos en descargarse de Windows Update: en la
+# plantilla se pagan una vez y no en cada despliegue.
 source "hyperv-iso" "win11" {
-  vm_name      = "packer-win11"
   iso_url      = "../../Isos/Windows11_Enterprise_26H2_EVAL_en-us.iso"
   iso_checksum = "sha256:bc3f24086ebadc94489066b5ad78089e2cf5c3491e90e790bb81a2b199c10e38"
 
@@ -39,17 +43,34 @@ source "hyperv-iso" "win11" {
   # de sysprep apaga la VM y Packer solo espera
   disable_shutdown = true
   shutdown_timeout = "15m"
-  output_directory = "output-win11"
 }
 
 build {
-  sources = ["source.hyperv-iso.win11"]
+  source "source.hyperv-iso.win11" {
+    name             = "base"
+    vm_name          = "packer-win11"
+    output_directory = "output-win11"
+  }
+  source "source.hyperv-iso.win11" {
+    name             = "adm"
+    vm_name          = "packer-win11-adm"
+    output_directory = "output-win11-adm"
+  }
 
   provisioner "powershell" {
     inline = [
       "(Get-CimInstance Win32_OperatingSystem).Caption",
       "(Get-CimInstance Win32_OperatingSystem).Version"
     ]
+  }
+
+  # Solo ADM01: RSAT. Como SYSTEM, porque Windows Update no funciona con el
+  # inicio de sesion de red de WinRM (lo mismo que en adm01.yml)
+  provisioner "powershell" {
+    only              = ["hyperv-iso.adm"]
+    elevated_user     = "SYSTEM"
+    elevated_password = ""
+    script            = "scripts/rsat.ps1"
   }
 
   # Respuestas para el primer arranque de cada copia tras sysprep
@@ -64,6 +85,6 @@ build {
   }
 
   post-processor "vagrant" {
-    output = "../../boxes/windows-11-hyperv.box"
+    output = "../../boxes/windows-11${source.name == "adm" ? "-adm" : ""}-hyperv.box"
   }
 }

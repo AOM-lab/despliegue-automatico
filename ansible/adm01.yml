@@ -1,5 +1,8 @@
 ---
 # ADM01: herramientas de administracion remota del servidor (RSAT).
+# Desde la plantilla aom/windows-11-adm (packer/windows-11, fuente "adm") ya
+# vienen instaladas y este playbook solo lo comprueba. Si ADM01 se crea desde la
+# plantilla normal, las instala aqui (unos 35 minutos).
 # En Windows 11 las RSAT son "caracteristicas a peticion" (capabilities) y se
 # descargan de Windows Update, por eso ADM01 necesita salida a internet (80/443
 # por FW01). Modulo oficial: ansible.windows.win_capability.
