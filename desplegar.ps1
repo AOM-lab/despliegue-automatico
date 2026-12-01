@@ -30,8 +30,14 @@ function Comprobar([string]$que) {
 # (Nombre distinto de "vagrant": PowerShell no distingue mayusculas y la
 # funcion se llamaria a si misma)
 function Invoke-Vagrant {
+    $t = Get-Date
     vagrant @args
     Comprobar "vagrant $args"
+    Duracion $t "vagrant $($args -join ' ')"
+}
+# Cuanto ha tardado cada paso: para saber donde se va el tiempo del despliegue
+function Duracion([datetime]$desde, [string]$que) {
+    Write-Host ("  -> {0}: {1:N1} min" -f $que, ((Get-Date) - $desde).TotalMinutes) -ForegroundColor DarkCyan
 }
 # IP de cada VM en el Default Switch y copia de la carpeta ansible a ANS01
 function Actualizar-Ansible {
@@ -41,10 +47,11 @@ function Actualizar-Ansible {
 # Los playbooks son idempotentes: si uno falla por un corte puntual (por
 # ejemplo, WinRM recien arrancada la VM), se reintenta hasta 3 veces
 function Playbook([string]$argumentos) {
+    $t = Get-Date
     for ($intento = 1; $intento -le 3; $intento++) {
         Write-Host "ansible-playbook $argumentos (intento $intento)" -ForegroundColor Yellow
         vagrant ssh ANS01 -c "cd ~/ansible && ansible-playbook $argumentos"
-        if ($LASTEXITCODE -eq 0) { return }
+        if ($LASTEXITCODE -eq 0) { Duracion $t $argumentos; return }
         if ($intento -lt 3) {
             Write-Host "Ha fallado. Se reintenta en 60 segundos." -ForegroundColor Red
             Start-Sleep -Seconds 60
@@ -55,7 +62,7 @@ function Playbook([string]$argumentos) {
 
 Paso 'Requisitos'
 $boxes = vagrant box list
-foreach ($b in 'aom/ubuntu-2404', 'aom/windows-server-2022', 'aom/windows-11') {
+foreach ($b in 'aom/ubuntu-2404', 'aom/windows-server-2022', 'aom/windows-11', 'aom/windows-11-adm') {
     if (-not ($boxes -match "^$([regex]::Escape($b)) ")) { throw "Falta la box $b (vagrant box add)" }
 }
 
