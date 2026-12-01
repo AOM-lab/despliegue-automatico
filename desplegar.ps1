@@ -1,10 +1,10 @@
 # Despliegue completo del lab AOM-Technologies, de cero a cerrado.
 #
-#   .\desplegar.ps1                  fases 1 y 2, y al final cierra el despliegue
-#   .\desplegar.ps1 -Fase3 PCs,Web,Kali   ademas, las piezas de la fase 3 que se indiquen
+#   .\desplegar.ps1                  fase 1 (estructura), y al final cierra el despliegue
+#   .\desplegar.ps1 -Fase3 PCs,Web,Kali   ademas, los complementos de la fase 2 que se indiquen
 #   .\desplegar.ps1 -SinCerrar       deja conectadas las tarjetas del Default Switch
 #
-# Piezas de la fase 3 (opcional): PCs (PC02 y PC03), Web (WEB01, portal de
+# Complementos de la fase 2 (opcionales): PCs (PC02 y PC03), Web (WEB01, portal de
 # clientes en la DMZ, publicado en la red Externa) y Kali (atacante en la red
 # Externa; necesita Vagrant 2.4.8 o posterior).
 #
@@ -135,14 +135,14 @@ Playbook 'bkp01.yml'
 Playbook 'copias.yml'
 
 if ($Fase3 -contains 'PCs') {
-    Paso 'Fase 3: PC02 y PC03'
+    Paso 'Fase 2 (complementos): PC02 y PC03'
     Invoke-Vagrant up PC02 PC03
     Actualizar-Ansible
     Playbook 'equipos.yml'
 }
 
 if ($Fase3 -contains 'Web') {
-    Paso 'Fase 3: WEB01, portal de clientes'
+    Paso 'Fase 2 (complementos): WEB01, portal de clientes'
     Invoke-Vagrant up WEB01
     Actualizar-Ansible
     # Con WEB01 en el inventario, FW01 abre sus reglas y publica el 443
@@ -169,7 +169,7 @@ if (-not $SinCerrar) {
 # FW01, y desde fuera no se llega. Al terminar se le quita tambien a KALI: desde
 # la red Externa solo debe ver lo que publica FW01.
 if ($Fase3 -contains 'Kali') {
-    Paso 'Fase 3: KALI, atacante en la red Externa'
+    Paso 'Fase 2 (complementos): KALI, atacante en la red Externa'
     Invoke-Vagrant up KALI
     Invoke-Vagrant provision KALI --provision-with red-externa
     if (($Fase3 -contains 'Web') -and -not $SinCerrar) {
