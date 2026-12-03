@@ -104,7 +104,7 @@ Vagrant.configure("2") do |config|
     end
   end
 
-  # WEB01: portal de clientes en la DMZ (Ubuntu 24.04). Fase 3, opcional: no
+  # WEB01: portal de clientes en la DMZ (Ubuntu 24.04). Complemento de la fase 2, opcional: no
   # arranca con un "vagrant up" sin nombre
   config.vm.define "WEB01", autostart: false do |web|
     web.vm.box      = "aom/ubuntu-2404"
@@ -127,7 +127,7 @@ Vagrant.configure("2") do |config|
   end
 
   # KALI: el atacante en la red Externa (203.0.113.0/24, hace de internet).
-  # Fase 3, opcional. Box oficial de Kali (kalilinux/rolling), con proveedor
+  # Complemento de la fase 2, opcional. Box oficial de Kali (kalilinux/rolling), con proveedor
   # Hyper-V desde Vagrant 2.4.8. No la gestiona Ansible: se configura con estos
   # provisionadores, que solo se lanzan a mano (run: "never")
   config.vm.define "KALI", autostart: false do |k|
@@ -164,7 +164,7 @@ Vagrant.configure("2") do |config|
     # BKP01: servidor de copias (fuera del dominio). Disco de datos dinamico
     # para la zona de entrada y el almacen (con deduplicacion)
     "BKP01" => { box: "aom/windows-server-2022", memoria: 4096, red: "LAB-Copias", mac: "00155D0A280A", disco: 300 },  # 10.10.40.10
-    # Fase 3 (opcional): mas puestos de trabajo, por DHCP
+    # Complementos de la fase 2 (opcionales): mas puestos de trabajo, por DHCP
     "PC02"  => { box: "aom/windows-11",          memoria: 4096, red: "LAB-Trabajadores", mac: "00155D0A1402" },  # DHCP
     "PC03"  => { box: "aom/windows-11",          memoria: 4096, red: "LAB-Trabajadores", mac: "00155D0A1403" },  # DHCP
   }.each do |nombre, d|

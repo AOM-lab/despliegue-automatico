@@ -4,7 +4,7 @@
 $orden = 'FW01', 'DC01', 'DC02', 'CA01', 'FS01', 'DB01', 'APP01', 'WEB01', 'BKP01', 'MON01', 'ANS01', 'ADM01', 'PC01', 'PC02', 'PC03'
 foreach ($nombre in $orden) {
     $vm = Get-VM -Name $nombre -ErrorAction SilentlyContinue
-    # Las de la fase 3 son opcionales: si no existen, no pasa nada
+    # Los complementos de la fase 2 son opcionales: si no existen, no pasa nada
     if (-not $vm) { continue }
     if ($vm.State -ne 'Running') {
         Start-VM -Name $nombre

@@ -310,7 +310,7 @@ documentacion. Cada entrada: sintoma, causa, como se comprobo y solucion.
 - **Resultado (`copias-comprobar.yml`):** las 4 copias de Windows terminan con resultado 0; el archivo de prueba de FS01 se recupera de la imagen guardada con el mismo hash; en las imagenes estan `ntds.dit` (DC01) y `AOMTECH-CA.edb` (CA01); la copia de la base de datos se restaura en una base de prueba con los mismos registros (lotes 40, envios 30, lecturas 4033).
 - **Aviso sin efecto:** al traer la copia de la base de datos a ANS01, `fetch` avisa "Invalid Reparse Tag: 2147483667". Es la etiqueta de un archivo deduplicado (0x80000013) del almacen; la copia llega entera, como muestra la restauracion.
 
-## Fase 3 (piezas opcionales)
+## Fase 2: complementos (antes fase 3)
 
 ### 56. PC02 no arrancaba: "No se pueden asignar 4096 MB de RAM" (0x800705AA)
 - **Sintoma:** `vagrant up PC02` creaba la VM pero Hyper-V no la arrancaba.

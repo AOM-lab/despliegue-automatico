@@ -1,5 +1,5 @@
 #!/bin/bash
-# KALI (fase 3): tarjeta de la red Externa (203.0.113.0/24, hace de internet)
+# KALI (complemento de la fase 2): tarjeta de la red Externa (203.0.113.0/24, hace de internet)
 # con IP fija y los nombres publicos de la empresa. Lo lanza Vagrant:
 #   vagrant provision KALI --provision-with red-externa
 # Argumentos: MAC de la tarjeta, IP de KALI, IP de FW01 en la Externa, nombres.
