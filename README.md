@@ -1,8 +1,8 @@
-# Despliegue automatizado de infraestructura híbrida corporativa
+# Despliegue automatizado de infraestructura corporativa
 
 Laboratorio que despliega desde cero la infraestructura de una empresa ficticia de 80 empleados, AOM-Technologies, en Hyper-V, con Packer, Vagrant y Ansible: de nada a una empresa funcionando y comprobada, con un solo comando.
 
-La explicación completa (diseño, red, funcionamiento, instalación y pruebas) está en la entrada del lab: [aom-sec.com](https://aom-sec.com/labs/despliegue_automatizado/despliegue_automatizado_infraestructura_hibrida).
+La explicación completa (diseño, red, funcionamiento, instalación y pruebas) está en la entrada del lab: [aom-sec.com](https://aom-sec.com/labs/despliegue_automatizado/despliegue_automatizado_infraestructura_corporativa).
 
 ## Qué se despliega
 
