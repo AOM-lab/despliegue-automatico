@@ -1,5 +1,5 @@
 #!/bin/bash
-# KALI (fase 3): que ve un atacante desde internet. Solo lee.
+# KALI (complemento de la fase 2): que ve un atacante desde internet. Solo lee.
 #   vagrant provision KALI --provision-with comprobar
 # Argumentos: IP de FW01 en la Externa, nombre del portal y puertos que deben
 # estar abiertos (los publicados), separados por espacios.
