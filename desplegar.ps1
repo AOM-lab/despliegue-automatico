@@ -1,4 +1,4 @@
-# Despliegue completo del lab AOM-Technologies, de cero a cerrado.
+# Despliegue completo del lab AOM-Technologies.
 #
 #   .\desplegar.ps1                  fase 1 (estructura), y al final cierra el despliegue
 #   .\desplegar.ps1 -Fase3 PCs,Web,Kali   ademas, los complementos de la fase 2 que se indiquen
@@ -35,7 +35,7 @@ function Invoke-Vagrant {
     Comprobar "vagrant $args"
     Duracion $t "vagrant $($args -join ' ')"
 }
-# Cuanto ha tardado cada paso: para saber donde se va el tiempo del despliegue
+# Cuanto ha tardado cada paso
 function Duracion([datetime]$desde, [string]$que) {
     Write-Host ("  -> {0}: {1:N1} min" -f $que, ((Get-Date) - $desde).TotalMinutes) -ForegroundColor DarkCyan
 }
