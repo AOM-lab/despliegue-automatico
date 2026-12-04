@@ -3,7 +3,7 @@
 
 # Departamento -> OU (bajo OU=Usuarios) y grupo global (modelo AGDLP: el grupo
 # global reune a las personas; los permisos van a grupos de dominio local del
-# recurso, que se crean con cada recurso en la fase 2)
+# recurso, que se crean con cada recurso)
 departamentos:
   - { ou: Direccion,      grupo: G_Direccion,      desc: "Direccion" }
   - { ou: Desarrollo,     grupo: G_Desarrollo,     desc: "Desarrollo" }
