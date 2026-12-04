@@ -1,4 +1,4 @@
-# Copias de seguridad (fase 2). Que se copia: lo que no se puede reconstruir
+# Copias de seguridad. Que se copia: lo que no se puede reconstruir
 # desde Git. Lo demas se vuelve a desplegar con desplegar.ps1.
 #
 #   Windows (DC01, DC02, CA01, FS01): Copias de seguridad de Windows Server

@@ -17,7 +17,7 @@ fw_alias:
   - { nombre: admin_ans01, tipo: port,    contenido: [22, 5985, 5986],           desc: "SSH y WinRM" }
   - { nombre: web,         tipo: port,    contenido: [80, 443],                  desc: "Navegar" }
   - { nombre: wazuh,       tipo: port,    contenido: [1514, 1515],               desc: "Eventos y registro de agentes de Wazuh" }
-  # Copias (fase 2)
+  # Copias
   - { nombre: copia_win,   tipo: host, contenido: [10.10.10.10, 10.10.10.11, 10.10.10.15, 10.10.10.20], desc: "Windows con copia: DC01, DC02, CA01 y FS01" }
 
 fw_reglas:
@@ -28,7 +28,7 @@ fw_reglas:
   # --- GESTION: administrar el resto de redes ---
   - { interfaz: opt3, proto: TCP, origen: 10.10.30.10, destino: redes_lab, puerto: admin_adm01, desc: "ADM01 administra todas las redes" }
   - { interfaz: opt3, proto: TCP, origen: 10.10.30.30, destino: redes_lab, puerto: admin_ans01, desc: "ANS01 aplica la configuracion" }
-  - { interfaz: opt3, proto: TCP, origen: 10.10.30.10, destino: 10.10.10.30, puerto: "5432",    desc: "ADM01 administra la base de datos de DB01 (fase 2)" }
+  - { interfaz: opt3, proto: TCP, origen: 10.10.30.10, destino: 10.10.10.30, puerto: "5432",    desc: "ADM01 administra la base de datos de DB01" }
 
   # --- GESTION: los Ubuntu (MON01, ANS01) toman la hora de FW01 ---
   - { interfaz: opt3, proto: UDP, origen: opt3, destino: "(self)", puerto: "123", desc: "Gestion toma la hora de FW01" }
@@ -44,8 +44,8 @@ fw_reglas:
   - { interfaz: opt2, proto: TCP,     origen: opt2, destino: dcs, puerto: dc_tcp,        desc: "Trabajadores a los DC: RPC, SMB, catalogo global" }
   - { interfaz: opt2, proto: TCP,     origen: opt2, destino: dcs, puerto: "49152-65535", desc: "Trabajadores a los DC: RPC dinamicos" }
   - { interfaz: opt2, proto: UDP,     origen: opt2, destino: dcs, puerto: "123",         desc: "Trabajadores a los DC: hora" }
-  - { interfaz: opt2, proto: TCP,     origen: opt2, destino: 10.10.10.20, puerto: "445", desc: "Trabajadores a FS01: carpetas (fase 2)" }
-  - { interfaz: opt2, proto: TCP,     origen: opt2, destino: 10.10.10.40, puerto: "443", desc: "Trabajadores a APP01: plataforma (fase 2)" }
+  - { interfaz: opt2, proto: TCP,     origen: opt2, destino: 10.10.10.20, puerto: "445", desc: "Trabajadores a FS01: carpetas" }
+  - { interfaz: opt2, proto: TCP,     origen: opt2, destino: 10.10.10.40, puerto: "443", desc: "Trabajadores a APP01: plataforma" }
   - { interfaz: opt2, proto: TCP,     origen: opt2, destino: redes_lab, destino_no: true, puerto: web, desc: "Trabajadores a internet" }
 
   # --- Salida a internet para actualizaciones (Windows Update, apt, Wazuh) ---
@@ -71,7 +71,7 @@ fw_reglas:
   - { interfaz: opt4, proto: TCP, origen: opt4, destino: 10.10.30.20, puerto: wazuh, desc: "COPIAS a MON01 (Wazuh)" }
   - { interfaz: opt5, proto: TCP, origen: opt5, destino: 10.10.30.20, puerto: wazuh, desc: "DMZ a MON01 (Wazuh)" }
 
-  # --- COPIAS (fase 2) ---
+  # --- COPIAS ---
   # Los Windows dejan su copia en la zona de entrada de BKP01 (SMB cifrado, una
   # cuenta por equipo). La base de datos la va a buscar BKP01 a DB01 por SSH.
   # Las copias guardadas (almacen) no estan compartidas: solo las ve BKP01.
