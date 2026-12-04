@@ -7,7 +7,12 @@ foreach ($nombre in $orden) {
     # Los complementos de la fase 2 son opcionales: si no existen, no pasa nada
     if (-not $vm) { continue }
     if ($vm.State -ne 'Running') {
-        Start-VM -Name $nombre
+        try { Start-VM -Name $nombre -ErrorAction Stop }
+        catch {
+            # Si no arranca (por ejemplo, falta RAM), se dice y se sigue con las demas
+            Write-Host "$nombre NO ha arrancado: $($_.Exception.Message)" -ForegroundColor Red
+            continue
+        }
         Write-Host "$nombre arrancada"
         # FW01 y los DC tienen que estar listos antes que el resto
         if ($nombre -in 'FW01', 'DC01') { Start-Sleep -Seconds 60 }
