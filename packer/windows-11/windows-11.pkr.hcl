@@ -64,6 +64,23 @@ build {
     ]
   }
 
+  # Solo ADM01: que Windows Update no instale actualizaciones por su cuenta
+  # mientras se descargan las RSAT. Con la ISO de septiembre, en diciembre de
+  # 2026 se ponia a actualizar a la vez y la de DHCP fallaba siempre
+  # ("The system cannot find the file specified"). Se reinicia para que la
+  # directiva se aplique antes de empezar.
+  provisioner "powershell" {
+    only = ["hyperv-iso.adm"]
+    inline = [
+      "New-Item -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU' -Force | Out-Null",
+      "Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU' -Name NoAutoUpdate -Value 1 -Type DWord"
+    ]
+  }
+  provisioner "windows-restart" {
+    only            = ["hyperv-iso.adm"]
+    restart_timeout = "30m"
+  }
+
   # Solo ADM01: RSAT. Como SYSTEM, porque Windows Update no funciona con el
   # inicio de sesion de red de WinRM (lo mismo que en adm01.yml)
   provisioner "powershell" {
@@ -71,6 +88,12 @@ build {
     elevated_user     = "SYSTEM"
     elevated_password = ""
     script            = "scripts/rsat.ps1"
+  }
+
+  # Solo ADM01: se quita la directiva, ADM01 se actualiza con normalidad en el lab
+  provisioner "powershell" {
+    only   = ["hyperv-iso.adm"]
+    inline = ["Remove-Item -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate' -Recurse -Force"]
   }
 
   # Respuestas para el primer arranque de cada copia tras sysprep
