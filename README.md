@@ -50,7 +50,7 @@ Set-ExecutionPolicy -Scope Process Bypass -Force
 | 5 | Estado, RAM y disco de cada máquina, y comprobación del lab |
 | 6 | Eliminar las máquinas (o también plantillas y redes) |
 
-Desde cero, la fase 1 con WEB01 y KALI tardó 69 minutos.
+Desde cero, la fase 1 con WEB01 y KALI tardó 79 minutos.
 
 ## Estructura
 
