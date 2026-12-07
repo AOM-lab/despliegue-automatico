@@ -1,11 +1,17 @@
 # Menu del lab AOM-Technologies. Solo llama a los scripts que ya existen:
-#   desplegar.ps1 (fase 1, o fase 1 + complementos con -Fase3), hyperv\arrancar.ps1,
+#   desplegar.ps1 (-Fase 1, -Fase 2 o -Complementos), hyperv\arrancar.ps1,
 #   hyperv\parar.ps1, hyperv\destruir.ps1 y comprobar.yml (en ANS01).
-# Fase 1: la estructura (se despliega siempre entera).
-# Fase 2: complementos opcionales (PCs, Web, Kali), se despliegan junto con la fase 1.
+# Cada fase incluye las anteriores:
+#   Fase 1, nucleo: la empresa existe (unos 27 GB de RAM).
+#   Fase 2, servicios: la empresa trabaja (unos 42 GB).
+#   Fase 3, complementos opcionales (PCs, Web, Kali): la empresa se expone.
 # Uso: PowerShell como administrador, en la carpeta del repositorio: .\lab.ps1
 Set-Location $PSScriptRoot
-$complementos = 'PC02', 'PC03', 'WEB01', 'KALI'
+$faseDe = @{
+    FW01 = 1; ANS01 = 1; DC01 = 1; DC02 = 1; ADM01 = 1; PC01 = 1; MON01 = 1
+    CA01 = 2; FS01 = 2; DB01 = 2; APP01 = 2; BKP01 = 2
+    PC02 = 3; PC03 = 3; WEB01 = 3; KALI = 3
+}
 
 function Preguntar([string]$texto) {
     do { $r = (Read-Host "$texto (s/n)").Trim().ToLower() } until ($r -in 's', 'n')
@@ -14,14 +20,23 @@ function Preguntar([string]$texto) {
 
 function Desplegar-Fase1 {
     Write-Host ''
-    Write-Host 'Fase 1 (estructura): FW01, DC01, DC02, ADM01, PC01, MON01, CA01, FS01, DB01, APP01, BKP01 y ANS01.'
-    Write-Host 'Unos 42 GB de RAM y alrededor de una hora.'
-    if (Preguntar 'Empezar') { & .\desplegar.ps1 }
+    Write-Host 'Fase 1, nucleo (la empresa existe): FW01, ANS01, DC01, DC02, ADM01, PC01 y MON01.'
+    Write-Host 'Red segmentada, dominio con dos DC, DHCP, usuarios, GPO y Wazuh. Unos 27 GB de RAM.'
+    Write-Host 'Si el lab ya existe, no borra nada: solo completa lo que falte de la fase 1.'
+    if (Preguntar 'Empezar') { & .\desplegar.ps1 -Fase 1 }
 }
 
-function Desplegar-Fase1y2 {
+function Desplegar-Fase2 {
     Write-Host ''
-    Write-Host 'Fase 1 + fase 2: despliega la estructura y despues los complementos que elijas.'
+    Write-Host 'Fases 1 y 2. La fase 2, servicios (la empresa trabaja), anade CA01, FS01, DB01, APP01 y BKP01:'
+    Write-Host 'PKI, carpetas por departamento, plataforma de trazabilidad y copias. Unos 42 GB de RAM y alrededor de una hora.'
+    Write-Host 'Si ya tienes la fase 1 desplegada, la amplia sin borrarla.'
+    if (Preguntar 'Empezar') { & .\desplegar.ps1 -Fase 2 }
+}
+
+function Desplegar-Fase3 {
+    Write-Host ''
+    Write-Host 'Fases 1, 2 y 3: despliega el lab con sus servicios y despues los complementos que elijas.'
     Write-Host 'Complementos:'
     Write-Host '  1. PCs:  PC02 (Desarrollo) y PC03 (Administracion), 8 GB RAM'
     Write-Host '  2. Web:  WEB01, 2 GB RAM'
@@ -35,8 +50,8 @@ function Desplegar-Fase1y2 {
     } until ($valido)
     if ($numeros -contains '4') { $numeros = '1', '2', '3' }
     $piezas = @($numeros | Sort-Object -Unique | ForEach-Object { $mapa[$_] })
-    Write-Host "Fase 1 + complementos: $($piezas -join ', ')"
-    if (Preguntar 'Empezar') { & .\desplegar.ps1 -Fase3 $piezas }
+    Write-Host "Fases 1 y 2 + complementos: $($piezas -join ', ')"
+    if (Preguntar 'Empezar') { & .\desplegar.ps1 -Complementos $piezas }
 }
 
 function Estado {
@@ -46,7 +61,7 @@ function Estado {
         $disco = (Get-VMHardDiskDrive -VMName $vm.Name | Get-VHD | Measure-Object FileSize -Sum).Sum
         [pscustomobject]@{
             Maquina       = $vm.Name
-            Fase          = if ($vm.Name -in $complementos) { '2' } else { '1' }
+            Fase          = if ($faseDe.ContainsKey($vm.Name)) { $faseDe[$vm.Name] } else { '-' }
             Estado        = $vm.State
             'RAM (GB)'    = [math]::Round($vm.MemoryAssigned / 1GB, 1)
             'RAM config.' = [math]::Round($vm.MemoryStartup / 1GB, 1)
@@ -116,20 +131,22 @@ function Eliminar {
 while ($true) {
     Write-Host ''
     Write-Host '=== Lab AOM-Technologies ===' -ForegroundColor Cyan
-    Write-Host '  1. Desplegar fase 1 (estructura)'
-    Write-Host '  2. Desplegar fase 1 + fase 2 (complementos)'
-    Write-Host '  3. Arrancar el lab'
-    Write-Host '  4. Apagar el lab'
-    Write-Host '  5. Comprobar estado actual'
-    Write-Host '  6. Eliminar el lab'
+    Write-Host '  1. Desplegar fase 1: nucleo (unos 27 GB)'
+    Write-Host '  2. Desplegar fases 1 y 2: servicios (unos 42 GB)'
+    Write-Host '  3. Desplegar fases 1, 2 y 3: complementos'
+    Write-Host '  4. Arrancar el lab'
+    Write-Host '  5. Apagar el lab'
+    Write-Host '  6. Comprobar estado actual'
+    Write-Host '  7. Eliminar el lab'
     Write-Host '  0. Salir'
     switch ((Read-Host 'Opcion').Trim()) {
         '1' { Desplegar-Fase1 }
-        '2' { Desplegar-Fase1y2 }
-        '3' { & .\hyperv\arrancar.ps1 }
-        '4' { & .\hyperv\parar.ps1 }
-        '5' { Estado }
-        '6' { Eliminar }
+        '2' { Desplegar-Fase2 }
+        '3' { Desplegar-Fase3 }
+        '4' { & .\hyperv\arrancar.ps1 }
+        '5' { & .\hyperv\parar.ps1 }
+        '6' { Estado }
+        '7' { Eliminar }
         '0' { return }
         default { Write-Host 'Opcion no valida.' }
     }

@@ -1,7 +1,7 @@
 Vagrant.configure("2") do |config|
   config.vm.synced_folder ".", "/vagrant", disabled: true
 
-  # ANS01: Ansible (Ubuntu 24.04), red LAB-Gestion
+  # ANS01: Ansible (Ubuntu 24.04), red LAB-Gestion. Fase 1
   config.vm.define "ANS01" do |ans|
     ans.vm.box      = "aom/ubuntu-2404"
     ans.vm.hostname = "ANS01"
@@ -34,7 +34,7 @@ Vagrant.configure("2") do |config|
     end
   end
 
-  # MON01: Wazuh (Ubuntu 24.04), red LAB-Gestion. 8 GB y 4 CPU: requisitos de
+  # MON01: Wazuh (Ubuntu 24.04), red LAB-Gestion. Fase 1. 8 GB y 4 CPU: requisitos de
   # Wazuh para un servidor todo en uno con hasta 25 agentes
   config.vm.define "MON01" do |mon|
     mon.vm.box      = "aom/ubuntu-2404"
@@ -62,7 +62,7 @@ Vagrant.configure("2") do |config|
     end
   end
 
-  # DB01: PostgreSQL (Ubuntu 24.04), red LAB-Servidores
+  # DB01: PostgreSQL (Ubuntu 24.04), red LAB-Servidores. Fase 2
   config.vm.define "DB01" do |db|
     db.vm.box      = "aom/ubuntu-2404"
     db.vm.hostname = "DB01"
@@ -83,7 +83,7 @@ Vagrant.configure("2") do |config|
     end
   end
 
-  # APP01: plataforma de trazabilidad (Ubuntu 24.04), red LAB-Servidores
+  # APP01: plataforma de trazabilidad (Ubuntu 24.04), red LAB-Servidores. Fase 2
   config.vm.define "APP01" do |app|
     app.vm.box      = "aom/ubuntu-2404"
     app.vm.hostname = "APP01"
@@ -104,7 +104,7 @@ Vagrant.configure("2") do |config|
     end
   end
 
-  # WEB01: portal de clientes en la DMZ (Ubuntu 24.04). Complemento de la fase 2, opcional: no
+  # WEB01: portal de clientes en la DMZ (Ubuntu 24.04). Complemento de la fase 3, opcional: no
   # arranca con un "vagrant up" sin nombre
   config.vm.define "WEB01", autostart: false do |web|
     web.vm.box      = "aom/ubuntu-2404"
@@ -127,7 +127,7 @@ Vagrant.configure("2") do |config|
   end
 
   # KALI: el atacante en la red Externa (203.0.113.0/24, hace de internet).
-  # Complemento de la fase 2, opcional. Box oficial de Kali (kalilinux/rolling), con proveedor
+  # Complemento de la fase 3, opcional. Box oficial de Kali (kalilinux/rolling), con proveedor
   # Hyper-V desde Vagrant 2.4.8. No la gestiona Ansible: se configura con estos
   # provisionadores, que solo se lanzan a mano (run: "never")
   config.vm.define "KALI", autostart: false do |k|
@@ -154,6 +154,7 @@ Vagrant.configure("2") do |config|
   # Maquinas Windows. MAC de la tarjeta LAB: 00-15-5D-0A-<red>-<host> en
   # hexadecimal (0A = 10, 14 = 20, 1E = 30). PC01 recibe la IP por DHCP.
   {
+    # Fase 1
     "DC01"  => { box: "aom/windows-server-2022", memoria: 4096, red: "LAB-Servidores",   mac: "00155D0A0A0A" },  # 10.10.10.10
     "DC02"  => { box: "aom/windows-server-2022", memoria: 3072, red: "LAB-Servidores",   mac: "00155D0A0A0B" },  # 10.10.10.11
     "ADM01" => { box: "aom/windows-11-adm",      memoria: 4096, red: "LAB-Gestion",      mac: "00155D0A1E0A" },  # 10.10.30.10
@@ -164,7 +165,7 @@ Vagrant.configure("2") do |config|
     # BKP01: servidor de copias (fuera del dominio). Disco de datos dinamico
     # para la zona de entrada y el almacen (con deduplicacion)
     "BKP01" => { box: "aom/windows-server-2022", memoria: 4096, red: "LAB-Copias", mac: "00155D0A280A", disco: 300 },  # 10.10.40.10
-    # Complementos de la fase 2 (opcionales): mas puestos de trabajo, por DHCP
+    # Complementos de la fase 3 (opcionales): mas puestos de trabajo, por DHCP
     "PC02"  => { box: "aom/windows-11",          memoria: 4096, red: "LAB-Trabajadores", mac: "00155D0A1402" },  # DHCP
     "PC03"  => { box: "aom/windows-11",          memoria: 4096, red: "LAB-Trabajadores", mac: "00155D0A1403" },  # DHCP
   }.each do |nombre, d|

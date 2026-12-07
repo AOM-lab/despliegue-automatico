@@ -1,4 +1,4 @@
-# Portal de clientes (complemento de la fase 2, opcional): WEB01 en la DMZ publica solo la
+# Portal de clientes (complemento de la fase 3, opcional): WEB01 en la DMZ publica solo la
 # consulta de lotes de APP01. Desde fuera se entra por la IP de FW01 en la red
 # Externa (203.0.113.0/24 hace de internet).
 portal_nombre: "portal.{{ dominio_dns }}"
