@@ -54,7 +54,7 @@
               <log_format>json</log_format>
             </localfile>
           </agent_config>
-          <!-- WEB01 (complemento de la fase 2): Nginx del portal de clientes -->
+          <!-- WEB01 (complemento de la fase 3): Nginx del portal de clientes -->
           <agent_config name="^WEB01$">
             <localfile>
               <location>/var/log/nginx/access.log</location>

@@ -1,4 +1,4 @@
-# Complemento de la fase 2 (opcional), WEB01: portal de clientes en la DMZ.
+# Complemento de la fase 3 (opcional), WEB01: portal de clientes en la DMZ.
 #   - Red de la DMZ: DNS y hora de FW01, nada de los DC.
 #   - Certificado de CA01 con el nombre del portal.
 #   - Nginx: solo publica la consulta de lotes de APP01 (/consulta) y su hoja de
