@@ -313,7 +313,7 @@
           <url/>
         </geoip>
         <aliases>
-{% for a in fw_alias %}
+{% for a in fw_alias + (fw_alias_fase2 if fase2 else []) %}
           <alias uuid="{{ ('fw01-alias-' ~ a.nombre) | to_uuid }}">
             <enabled>1</enabled>
             <name>{{ a.nombre }}</name>

@@ -51,7 +51,10 @@ gpo_registro:
       - { clave: 'HKLM\Software\Policies\Microsoft\Windows NT\Terminal Services', valor: UserAuthentication, tipo: DWord, dato: 1 }
       - { clave: 'HKLM\Software\Policies\Microsoft\WindowsFirewall\FirewallRules', valor: LAB-RDP-ADM01, tipo: String,
           dato: 'v2.10|Action=Allow|Active=TRUE|Dir=In|Protocol=6|LPort=3389|RA4=10.10.30.10|Name=LAB: Escritorio remoto desde ADM01|' }
+  # Fase 2: solo se crea si CA01 esta en el inventario (sin CA no hay nada
+  # que pedir). "requiere" lo lee directivas.yml
   - nombre: "LAB - Autoinscripcion de certificados"
+    requiere: CA01
     valores:
       # Los equipos piden y renuevan solos los certificados de CA01 que les
       # permiten sus plantillas (los DC, el suyo para LDAPS). 7 = activada, con

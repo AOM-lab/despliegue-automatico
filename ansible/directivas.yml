@@ -15,6 +15,9 @@
     ansible_become_method: runas
     ansible_become_user: "Administrator@{{ dominio_dns }}"
     ansible_become_password: "{{ dominio_admin_password }}"
+    # GPO de registro que tocan en esta fase: las que no piden ninguna maquina
+    # y las que piden una que existe (la de autoinscripcion, CA01)
+    gpo_activas: "{{ (gpo_registro | rejectattr('requiere', 'defined') | list) + (gpo_registro | selectattr('requiere', 'defined') | selectattr('requiere', 'in', groups['all']) | list) }}"
   tasks:
     - name: Contrasenas y bloqueo (PSO para Domain Users)
       ansible.windows.win_powershell:
@@ -103,7 +106,7 @@
               $Ansible.Changed = $true
           }
           {% endfor %}
-      loop: "{{ gpo_registro }}"
+      loop: "{{ gpo_activas }}"
       loop_control:
         label: "{{ item.nombre }}"
 
@@ -112,7 +115,7 @@
         name: "{{ item }}"
         target: "{{ dominio_dn }}"
         state: present
-      loop: "{{ ['LAB - Auditoria'] + (gpo_registro | map(attribute='nombre') | list) }}"
+      loop: "{{ ['LAB - Auditoria'] + (gpo_activas | map(attribute='nombre') | list) }}"
 
 - name: Aplicar las directivas en los equipos Windows
   hosts: windows
