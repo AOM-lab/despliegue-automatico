@@ -1,8 +1,8 @@
 # Despliegue del lab AOM-Technologies por fases. Cada fase incluye las anteriores:
 # primero la empresa existe, despues trabaja y, por ultimo, se expone.
 #
-#   .\desplegar.ps1 -Fase 1                      fase 1 (nucleo), unos 27 GB de RAM
-#   .\desplegar.ps1                              fases 1 y 2 (servicios), unos 42 GB (por defecto)
+#   .\desplegar.ps1 -Fase 1                      fase 1 (nucleo), 27 GB RAM
+#   .\desplegar.ps1                              fases 1 y 2 (servicios), 42 GB RAM (por defecto)
 #   .\desplegar.ps1 -Complementos PCs,Web,Kali   fases 1, 2 y 3: ademas, los complementos indicados
 #   .\desplegar.ps1 -SinCerrar                   deja conectadas las tarjetas del Default Switch
 #
