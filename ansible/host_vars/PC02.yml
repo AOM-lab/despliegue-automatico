@@ -1,5 +1,5 @@
-# PC02: puesto de Desarrollo. Complemento de la fase 2 (opcional). Solo esta en el inventario si la VM existe
-# (hyperv/ips-despliegue.ps1 genera inventario-fase3.yml).
+# PC02: puesto de Desarrollo. Complemento de la fase 3 (opcional). Solo esta en el inventario si la VM existe
+# (hyperv/ips-despliegue.ps1 genera inventario-fases.yml).
 # Sin ip_lab: IP por DHCP, como PC01
 mac_lab: 00-15-5D-0A-14-02
 gw_lab: 10.10.20.1

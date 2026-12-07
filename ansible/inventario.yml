@@ -13,22 +13,16 @@ all:
           ansible_user: root
           ansible_password: "{{ fw01_root_password }}"
           ansible_python_interpreter: /usr/local/bin/python3
-    # Servidores Ubuntu (salvo ANS01, que es local)
+    # Servidores Ubuntu (salvo ANS01, que es local).
+    # Aqui solo estan los de la fase 1. Los de las fases 2 (DB01, APP01) y 3
+    # (WEB01) entran desde inventario-fases.yml si su VM existe; sus datos
+    # estan en host_vars/.
     linux:
       hosts:
         MON01:
           ip_lab: 10.10.30.20
           mac_lab: "00:15:5d:0a:1e:14"
           gw_lab: 10.10.30.1
-        # Fase 2
-        DB01:
-          ip_lab: 10.10.10.30
-          mac_lab: "00:15:5d:0a:0a:1e"
-          gw_lab: 10.10.10.1
-        APP01:
-          ip_lab: 10.10.10.40
-          mac_lab: "00:15:5d:0a:0a:28"
-          gw_lab: 10.10.10.1
       vars:
         # Por el Default Switch durante el despliegue; cerrado el despliegue
         # (sin esa tarjeta), por la IP del lab
@@ -51,7 +45,8 @@ all:
               mac_lab: 00-15-5D-0A-0A-0B
           vars:
             gw_lab: 10.10.10.1
-        # Equipos que se unen al dominio
+        # Equipos que se unen al dominio. Fase 1: ADM01 y PC01. CA01 y FS01
+        # (fase 2) y PC02 y PC03 (fase 3) entran desde inventario-fases.yml
         equipos:
           hosts:
             ADM01:
@@ -64,25 +59,11 @@ all:
               mac_lab: 00-15-5D-0A-14-01
               gw_lab: 10.10.20.1
               ou_equipo: "OU=Puestos,OU=Equipos,OU=AOMTECH,DC=aomtech,DC=lab"
-            # Fase 2
-            CA01:
-              ip_lab: 10.10.10.15
-              mac_lab: 00-15-5D-0A-0A-0F
-              gw_lab: 10.10.10.1
-              ou_equipo: "OU=Servidores,OU=AOMTECH,DC=aomtech,DC=lab"
-            FS01:
-              ip_lab: 10.10.10.20
-              mac_lab: 00-15-5D-0A-0A-14
-              gw_lab: 10.10.10.1
-              ou_equipo: "OU=Servidores,OU=AOMTECH,DC=aomtech,DC=lab"
-        # Fase 2. BKP01 no esta en el dominio: si alguien se hace con el
-        # dominio, no se hace tambien con las copias
+        # Fase 2: BKP01, que no esta en el dominio (si alguien se hace con el
+        # dominio, no se hace tambien con las copias). El grupo se declara aqui
+        # vacio para que siga dentro de "windows"; BKP01 entra desde
+        # inventario-fases.yml si su VM existe
         copias:
-          hosts:
-            BKP01:
-              ip_lab: 10.10.40.10
-              mac_lab: 00-15-5D-0A-28-0A
-              gw_lab: 10.10.40.1
       vars:
         # Durante el despliegue se entra por el Default Switch (IP que genera
         # hyperv/ips-despliegue.ps1). Cerrado el despliegue, por la red del lab:

@@ -1,5 +1,5 @@
-# WEB01: portal de clientes en la DMZ. Complemento de la fase 2 (opcional): solo esta en el
-# inventario si la VM existe (hyperv/ips-despliegue.ps1 genera inventario-fase3.yml).
+# WEB01: portal de clientes en la DMZ. Complemento de la fase 3 (opcional): solo esta en el
+# inventario si la VM existe (hyperv/ips-despliegue.ps1 genera inventario-fases.yml).
 ip_lab: 10.10.50.10
 mac_lab: "00:15:5d:0a:32:0a"
 gw_lab: 10.10.50.1

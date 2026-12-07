@@ -12,5 +12,7 @@ packer_cache/
 
 # IPs del Default Switch: las genera hyperv/ips-despliegue.ps1 en cada despliegue
 ansible/group_vars/all/ips_despliegue.yml
-# Maquinas de la fase 3 que existen: tambien lo genera ips-despliegue.ps1
+# Maquinas de las fases 2 y 3 que existen: tambien lo genera ips-despliegue.ps1
+ansible/inventario-fases.yml
+# Nombre antiguo del mismo archivo (antes de separar la fase 2)
 ansible/inventario-fase3.yml
