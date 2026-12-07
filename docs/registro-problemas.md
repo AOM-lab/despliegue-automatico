@@ -344,3 +344,11 @@ documentacion. Cada entrada: sintoma, causa, como se comprobo y solucion.
 
 ### 62. Mensaje de commit incompleto
 - El commit `16514a8` ("Fase 3: PC02 y PC03, y piezas opcionales con -Fase3") incluye tambien todo lo de WEB01, porque el zip de WEB01 se descomprimio antes de hacerlo. El codigo es correcto; solo el mensaje se queda corto.
+
+## Tres fases
+
+### 63. DC02 promocionado con su nombre aleatorio (WIN-...)
+- **Sintoma:** en el despliegue de la fase 1, `dhcp.yml` falla tres veces al crear la conmutacion por error: "Failed to verify if a failover relationship by the name DC01-DC02 exists on server dc02.aomtech.lab" (WIN32 1722).
+- **Comprobacion:** `Resolve-DnsName dc02.aomtech.lab` no existe ni en el DNS de DC01 ni en el de DC02. `repadmin /replsummary` en DC01 muestra como origen de la replicacion `WIN-493I4J11C9V`: DC02 se promociono con el nombre que Windows pone al instalarse.
+- **Causa:** Vagrant pone el nombre al crear la VM ("Setting hostname...") y reinicia, pero esa vez Windows dejo el cambio pendiente y la promocion se hizo con el nombre antiguo. Es intermitente: en los despliegues anteriores no habia pasado. `ad-dominio.yml` daba el nombre por bueno sin comprobarlo.
+- **Solucion:** en `ad-dominio.yml`, antes de crear el bosque (DC01) y antes de promocionar (DC02), `win_hostname` con el nombre del inventario y reinicio si hace falta. Solo mientras el equipo no es DC: un DC ya promocionado no se renombra.

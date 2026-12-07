@@ -29,6 +29,21 @@
       register: rol
       changed_when: false
 
+    # Vagrant pone el nombre al crear la VM, pero a veces Windows lo deja
+    # pendiente de reinicio y el equipo sigue con su nombre aleatorio (WIN-...).
+    # Un DC promocionado con ese nombre se registra asi en DNS y en AD, y luego
+    # es muy dificil de renombrar: se comprueba aqui, antes de promocionar.
+    # (docs/registro-problemas.md, punto 63)
+    - name: Nombre {{ inventory_hostname }} antes de ser DC
+      ansible.windows.win_hostname:
+        name: "{{ inventory_hostname }}"
+      register: nombre
+      when: rol.output[0] | int < 4
+
+    - name: Reiniciar para aplicar el nombre
+      ansible.windows.win_reboot:
+      when: nombre.reboot_required | default(false)
+
     - name: Rol AD DS con sus herramientas
       ansible.windows.win_feature:
         name: AD-Domain-Services
@@ -78,6 +93,27 @@
   vars:
     dns_dc01: "{{ hostvars['DC01'].ip_lab }}"
   tasks:
+    - name: Comprobar si ya es controlador de dominio
+      ansible.windows.win_powershell:
+        script: (Get-CimInstance Win32_ComputerSystem).DomainRole
+      register: rol
+      changed_when: false
+
+    # Vagrant pone el nombre al crear la VM, pero a veces Windows lo deja
+    # pendiente de reinicio y el equipo sigue con su nombre aleatorio (WIN-...).
+    # Un DC promocionado con ese nombre se registra asi en DNS y en AD, y luego
+    # es muy dificil de renombrar: se comprueba aqui, antes de promocionar.
+    # (docs/registro-problemas.md, punto 63)
+    - name: Nombre {{ inventory_hostname }} antes de ser DC
+      ansible.windows.win_hostname:
+        name: "{{ inventory_hostname }}"
+      register: nombre
+      when: rol.output[0] | int < 4
+
+    - name: Reiniciar para aplicar el nombre
+      ansible.windows.win_reboot:
+      when: nombre.reboot_required | default(false)
+
     # Para encontrar el dominio, DC02 debe preguntar al DNS de DC01.
     # Se pone en todas sus tarjetas mientras dure el despliegue: asi la
     # respuesta del Default Switch nunca se adelanta a la de DC01.
