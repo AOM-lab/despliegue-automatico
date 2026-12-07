@@ -17,7 +17,9 @@ fw_alias:
   - { nombre: admin_ans01, tipo: port,    contenido: [22, 5985, 5986],           desc: "SSH y WinRM" }
   - { nombre: web,         tipo: port,    contenido: [80, 443],                  desc: "Navegar" }
   - { nombre: wazuh,       tipo: port,    contenido: [1514, 1515],               desc: "Eventos y registro de agentes de Wazuh" }
-  # Copias
+
+# Fase 2: alias de las copias (solo si existen las maquinas de la fase 2)
+fw_alias_fase2:
   - { nombre: copia_win,   tipo: host, contenido: [10.10.10.10, 10.10.10.11, 10.10.10.15, 10.10.10.20], desc: "Windows con copia: DC01, DC02, CA01 y FS01" }
 
 fw_reglas:
@@ -62,15 +64,15 @@ fw_reglas:
   - { interfaz: opt1, proto: TCP/UDP, origen: dcs,         destino: "(self)", puerto: "53",  desc: "DC01 y DC02 reenvian DNS a FW01" }
   - { interfaz: opt1, proto: UDP,     origen: 10.10.10.10, destino: "(self)", puerto: "123", desc: "DC01 (emulador PDC) toma la hora de FW01" }
 
-  # --- Todas las redes a MON01 (Wazuh) ---
+  # --- Las redes con maquinas a MON01 (Wazuh). COPIAS (BKP01) entra con la
+  # fase 2 y DMZ (WEB01) con la fase 3: hasta entonces esas redes estan vacias ---
   - { interfaz: opt1, proto: TCP, origen: opt1, destino: 10.10.30.20, puerto: wazuh, desc: "SERVIDORES a MON01 (Wazuh)" }
   - { interfaz: opt2, proto: TCP, origen: opt2, destino: 10.10.30.20, puerto: wazuh, desc: "TRABAJADORES a MON01 (Wazuh)" }
-  - { interfaz: opt4, proto: TCP, origen: opt4, destino: 10.10.30.20, puerto: wazuh, desc: "COPIAS a MON01 (Wazuh)" }
-  - { interfaz: opt5, proto: TCP, origen: opt5, destino: 10.10.30.20, puerto: wazuh, desc: "DMZ a MON01 (Wazuh)" }
 
 # --- Fase 2 (servicios): solo se aplican si sus maquinas existen (estan en el inventario) ---
 # En la fase 1 no hay ningun hueco abierto hacia servidores que no existen.
 fw_reglas_fase2:
+  - { interfaz: opt4, proto: TCP,     origen: opt4, destino: 10.10.30.20, puerto: wazuh, desc: "COPIAS a MON01 (Wazuh)" }
   - { interfaz: opt3, proto: TCP,     origen: 10.10.30.10, destino: 10.10.10.30, puerto: "5432", desc: "ADM01 administra la base de datos de DB01" }
   - { interfaz: opt2, proto: TCP,     origen: opt2, destino: 10.10.10.20, puerto: "445", desc: "Trabajadores a FS01: carpetas" }
   - { interfaz: opt2, proto: TCP,     origen: opt2, destino: 10.10.10.40, puerto: "443", desc: "Trabajadores a APP01: plataforma" }
@@ -93,6 +95,7 @@ fw_reglas_web:
   - { interfaz: opt5, proto: TCP/UDP, origen: 10.10.50.10, destino: "(self)",    puerto: "53",  desc: "WEB01 resuelve nombres con FW01" }
   - { interfaz: opt5, proto: UDP,     origen: 10.10.50.10, destino: "(self)",    puerto: "123", desc: "WEB01 toma la hora de FW01" }
   - { interfaz: opt5, proto: TCP,     origen: 10.10.50.10, destino: redes_lab, destino_no: true, puerto: web, desc: "WEB01 a internet (actualizaciones)" }
+  - { interfaz: opt5, proto: TCP,     origen: opt5, destino: 10.10.30.20, puerto: wazuh, desc: "DMZ a MON01 (Wazuh)" }
 # Destination NAT (antes "port forward"): el 443 de la IP de FW01 en la red
 # Externa va a WEB01. La regla de paso es la primera de fw_reglas_web.
 fw_dnat_web:
