@@ -2,8 +2,8 @@
 #   desplegar.ps1 (-Fase 1, -Fase 2 o -Complementos), hyperv\arrancar.ps1,
 #   hyperv\parar.ps1, hyperv\destruir.ps1 y comprobar.yml (en ANS01).
 # Cada fase incluye las anteriores:
-#   Fase 1, nucleo: la empresa existe (unos 27 GB de RAM).
-#   Fase 2, servicios: la empresa trabaja (unos 42 GB).
+#   Fase 1, nucleo: la empresa existe (27 GB RAM).
+#   Fase 2, servicios: la empresa trabaja (42 GB RAM).
 #   Fase 3, complementos opcionales (PCs, Web, Kali): la empresa se expone.
 # Uso: PowerShell como administrador, en la carpeta del repositorio: .\lab.ps1
 Set-Location $PSScriptRoot
@@ -21,7 +21,7 @@ function Preguntar([string]$texto) {
 function Desplegar-Fase1 {
     Write-Host ''
     Write-Host 'Fase 1, nucleo (la empresa existe): FW01, ANS01, DC01, DC02, ADM01, PC01 y MON01.'
-    Write-Host 'Red segmentada, dominio con dos DC, DHCP, usuarios, GPO y Wazuh. Unos 27 GB de RAM.'
+    Write-Host 'Red segmentada, dominio con dos DC, DHCP, usuarios, GPO y Wazuh. 27 GB RAM.'
     Write-Host 'Si el lab ya existe, no borra nada: solo completa lo que falte de la fase 1.'
     if (Preguntar 'Empezar') { & .\desplegar.ps1 -Fase 1 }
 }
@@ -29,7 +29,7 @@ function Desplegar-Fase1 {
 function Desplegar-Fase2 {
     Write-Host ''
     Write-Host 'Fases 1 y 2. La fase 2, servicios (la empresa trabaja), anade CA01, FS01, DB01, APP01 y BKP01:'
-    Write-Host 'PKI, carpetas por departamento, plataforma de trazabilidad y copias. Unos 42 GB de RAM y alrededor de una hora.'
+    Write-Host 'PKI, carpetas por departamento, plataforma de trazabilidad y copias. 42 GB RAM.'
     Write-Host 'Si ya tienes la fase 1 desplegada, la amplia sin borrarla.'
     if (Preguntar 'Empezar') { & .\desplegar.ps1 -Fase 2 }
 }
@@ -72,9 +72,9 @@ function Estado {
     $encendidas = $filas | Where-Object Estado -eq 'Running'
     $os = Get-CimInstance Win32_OperatingSystem
     $c = Get-PSDrive C
-    Write-Host ("Encendidas: {0} de {1} maquinas, {2} GB de RAM" -f @($encendidas).Count, @($filas).Count, ($encendidas | Measure-Object 'RAM (GB)' -Sum).Sum)
+    Write-Host ("Encendidas: {0} de {1} maquinas, {2} GB RAM" -f @($encendidas).Count, @($filas).Count, ($encendidas | Measure-Object 'RAM (GB)' -Sum).Sum)
     Write-Host ("Disco de todas las maquinas: {0} GB (sin las plantillas, que comparten)" -f [math]::Round(($filas | Measure-Object 'Disco (GB)' -Sum).Sum, 1))
-    Write-Host ("Este equipo: {0:N1} GB de RAM libres de {1:N1} GB; disco C: {2:N1} GB libres" -f ($os.FreePhysicalMemory / 1MB), ($os.TotalVisibleMemorySize / 1MB), ($c.Free / 1GB))
+    Write-Host ("Este equipo: {0:N1} GB RAM libres de {1:N1} GB; disco C: {2:N1} GB libres" -f ($os.FreePhysicalMemory / 1MB), ($os.TotalVisibleMemorySize / 1MB), ($c.Free / 1GB))
 
     # Comprobacion del lab: solo en las maquinas encendidas
     if ($encendidas.Maquina -notcontains 'ANS01') { Write-Host 'ANS01 esta apagada: no se puede comprobar el lab (arrancalo primero).'; return }
@@ -131,9 +131,9 @@ function Eliminar {
 while ($true) {
     Write-Host ''
     Write-Host '=== Lab AOM-Technologies ===' -ForegroundColor Cyan
-    Write-Host '  1. Desplegar fase 1: nucleo (unos 27 GB)'
-    Write-Host '  2. Desplegar fases 1 y 2: servicios (unos 42 GB)'
-    Write-Host '  3. Desplegar fases 1, 2 y 3: complementos'
+    Write-Host '  1. Desplegar fase 1: nucleo (27 GB RAM)'
+    Write-Host '  2. Desplegar fases 1 y 2: servicios (42 GB RAM)'
+    Write-Host '  3. Desplegar fases 1, 2 y 3: complementos (42 GB + los elegidos)'
     Write-Host '  4. Arrancar el lab'
     Write-Host '  5. Apagar el lab'
     Write-Host '  6. Comprobar estado actual'
