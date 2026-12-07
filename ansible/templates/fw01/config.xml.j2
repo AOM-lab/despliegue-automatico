@@ -234,8 +234,10 @@
       <Filter version="1.0.6" persisted_at="1795873011.36" description="Firewall rules (new)">
         <general/>
         <rules>
+{# Fase 2: sus reglas, si BKP01, DB01... estan en el inventario. Fase 3: las de WEB01 #}
+{% set fase2 = groups['all'] | intersect(['CA01', 'FS01', 'DB01', 'APP01', 'BKP01']) | length > 0 %}
 {% set web = 'WEB01' in groups['all'] %}
-{% for r in fw_reglas + (fw_reglas_web if web else []) %}
+{% for r in fw_reglas + (fw_reglas_fase2 if fase2 else []) + (fw_reglas_web if web else []) %}
           <rule uuid="{{ r.uuid | default(('fw01-regla-' ~ r.desc) | to_uuid) }}">
             <enabled>1</enabled>
             <statetype>keep</statetype>
