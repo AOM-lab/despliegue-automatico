@@ -1,0 +1,6 @@
+# CA01: autoridad de certificacion del dominio. Fase 2: solo esta en el
+# inventario si la VM existe (hyperv/ips-despliegue.ps1 genera inventario-fases.yml).
+ip_lab: 10.10.10.15
+mac_lab: 00-15-5D-0A-0A-0F
+gw_lab: 10.10.10.1
+ou_equipo: "OU=Servidores,OU=AOMTECH,DC=aomtech,DC=lab"
