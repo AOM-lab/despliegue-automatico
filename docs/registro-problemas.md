@@ -352,3 +352,10 @@ documentacion. Cada entrada: sintoma, causa, como se comprobo y solucion.
 - **Comprobacion:** `Resolve-DnsName dc02.aomtech.lab` no existe ni en el DNS de DC01 ni en el de DC02. `repadmin /replsummary` en DC01 muestra como origen de la replicacion `WIN-493I4J11C9V`: DC02 se promociono con el nombre que Windows pone al instalarse.
 - **Causa:** Vagrant pone el nombre al crear la VM ("Setting hostname...") y reinicia, pero esa vez Windows dejo el cambio pendiente y la promocion se hizo con el nombre antiguo. Es intermitente: en los despliegues anteriores no habia pasado. `ad-dominio.yml` daba el nombre por bueno sin comprobarlo.
 - **Solucion:** en `ad-dominio.yml`, antes de crear el bosque (DC01) y antes de promocionar (DC02), `win_hostname` con el nombre del inventario y reinicio si hace falta. Solo mientras el equipo no es DC: un DC ya promocionado no se renombra.
+
+### 64. KALI no arranca por falta de memoria del anfitrion
+- **Sintoma:** en el despliegue completo (fases 1, 2 y 3 con WEB01 y KALI), todo termina bien hasta el ultimo paso: `vagrant up KALI` falla con "El sistema no tiene memoria suficiente para iniciar la maquina virtual KALI con 3072 megabytes de RAM" (0x8007000E).
+- **Causa:** no es del lab. Las maquinas encendidas suman 44 GB antes de KALI y KALI pide 3 mas; con 64 GB en el anfitrion, Windows y Firefox (unos 5 GB) dejaron menos de 3 GB libres. Las maquinas de Hyper-V reservan su RAM fija al arrancar, asi que no hay margen.
+- **Comprobacion:** `(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory` con el lab borrado: 52,7 GB libres. `Get-Process` ordenado por memoria: Firefox, unos 5 GB entre todos sus procesos.
+- **Solucion:** cerrar el navegador durante el despliegue y repetirlo desde cero: 65 minutos, sin fallos. En el README queda como requisito: con 64 GB, el lab completo necesita el anfitrion casi libre.
+
